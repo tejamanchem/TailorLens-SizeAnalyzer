@@ -19,6 +19,8 @@ export interface CapturedFrame {
   height: number;
   capturedAt: string;
   exifStripped: boolean;
+  base64?: string;
+  source?: 'camera' | 'gallery';
 }
 
 export interface FrameQualityResult {

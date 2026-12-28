@@ -1,6 +1,7 @@
 import React, { useMemo, useReducer, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   Pressable,
   SafeAreaView,
   StyleSheet,
@@ -8,13 +9,14 @@ import {
   View,
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as ImagePicker from 'expo-image-picker';
 import { SilhouetteGuide } from '../components/camera/SilhouetteGuide';
 import { evaluateFrameQuality, type OnDeviceFrameTelemetry } from '../features/capture/frameChecks';
 import { captureReducer, initialCaptureState } from '../features/capture/machine';
 import type { CaptureWarningCode, CapturedFrame } from '../features/capture/types';
 
 export interface GuidedCaptureScreenProps {
-  /** Called once the user confirms both EXIF-stripped frames for pre-signed upload. */
+  profileName?: string;
   onSubmitFrames: (payload: {
     frontFrame: CapturedFrame;
     sideFrame: CapturedFrame;
@@ -33,51 +35,73 @@ const DEFAULT_TELEMETRY: OnDeviceFrameTelemetry = {
 };
 
 /**
- * TailorLens Guided Front/Side Camera Capture Screen.
- *
- * Uses Expo CameraView by default so it boots quickly in dev builds;
- * swap in `react-native-vision-camera` frame processors to feed live
- * `OnDeviceFrameTelemetry` into `evaluateFrameQuality()`.
+ * TailorLens Guided Capture Screen supporting both:
+ *   1. Guided Front (A-Pose) + Side camera capture (`expo-camera`)
+ *   2. Direct Photo Gallery selection (`expo-image-picker`) without needing the camera
  */
-export function GuidedCaptureScreen({ onSubmitFrames, onCancel }: GuidedCaptureScreenProps) {
+export function GuidedCaptureScreen({
+  profileName,
+  onSubmitFrames,
+  onCancel,
+}: GuidedCaptureScreenProps) {
   const [permission, requestPermission] = useCameraPermissions();
   const [state, dispatch] = useReducer(captureReducer, initialCaptureState);
   const [isCapturing, setIsCapturing] = useState(false);
+  const [pickerError, setPickerError] = useState<string | null>(null);
   const [telemetry] = useState<OnDeviceFrameTelemetry>(DEFAULT_TELEMETRY);
   const cameraRef = useRef<CameraView | null>(null);
 
   const quality = useMemo(() => evaluateFrameQuality(telemetry), [telemetry]);
 
-  if (!permission) {
-    return (
-      <SafeAreaView style={styles.center}>
-        <ActivityIndicator size="large" />
-      </SafeAreaView>
-    );
-  }
+  const handlePickFromGallery = async (slot: 'front' | 'side') => {
+    setPickerError(null);
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      setPickerError('Photo library permission is required to pick an image.');
+      return;
+    }
 
-  if (!permission.granted) {
-    return (
-      <SafeAreaView style={styles.center}>
-        <Text style={styles.title}>Camera Access Required</Text>
-        <Text style={styles.subtitle}>
-          TailorLens uses two guided photos to estimate measurements. EXIF metadata is stripped
-          on-device and photos are auto-deleted after processing.
-        </Text>
-        <Pressable style={styles.primaryBtn} onPress={requestPermission}>
-          <Text style={styles.primaryBtnText}>Allow Camera</Text>
-        </Pressable>
-      </SafeAreaView>
-    );
-  }
+    setIsCapturing(true);
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: false,
+        quality: 0.55,
+        base64: true,
+        exif: false,
+      });
+      if (result.canceled || !result.assets[0]) return;
+      const asset = result.assets[0];
+      const frame: CapturedFrame = {
+        uri: asset.uri,
+        width: asset.width,
+        height: asset.height,
+        capturedAt: new Date().toISOString(),
+        exifStripped: true,
+        base64: asset.base64 ?? undefined,
+        source: 'gallery',
+      };
+
+      if (slot === 'front') {
+        dispatch({ type: 'CAPTURE_FRONT', frame, warnings: [] });
+      } else {
+        dispatch({ type: 'CAPTURE_SIDE', frame, warnings: [] });
+      }
+    } catch (err) {
+      setPickerError(err instanceof Error ? err.message : 'Could not load image from gallery.');
+    } finally {
+      setIsCapturing(false);
+    }
+  };
 
   const handleCapture = async () => {
     if (!cameraRef.current || isCapturing || !quality.canCapture) return;
+    setPickerError(null);
     setIsCapturing(true);
     try {
-      // exif: false strips camera/GPS EXIF tags during capture encoding.
       const photo = await cameraRef.current.takePictureAsync({
-        quality: 0.85,
+        quality: 0.55,
+        base64: true,
         exif: false,
         skipProcessing: false,
       });
@@ -89,6 +113,8 @@ export function GuidedCaptureScreen({ onSubmitFrames, onCancel }: GuidedCaptureS
         height: photo.height,
         capturedAt: new Date().toISOString(),
         exifStripped: true,
+        base64: photo.base64 ?? undefined,
+        source: 'camera',
       };
 
       if (state.step === 'front_align') {
@@ -117,28 +143,49 @@ export function GuidedCaptureScreen({ onSubmitFrames, onCancel }: GuidedCaptureS
     }
   };
 
+  const currentSlot: 'front' | 'side' = state.step === 'side_align' ? 'side' : 'front';
+
   if (state.step === 'review' || state.step === 'uploading' || state.step === 'error') {
     const busy = state.step === 'uploading';
     return (
       <SafeAreaView style={styles.reviewContainer}>
-        <Text style={styles.title}>Review Captures</Text>
+        <Text style={styles.title}>Review Photos{profileName ? ` · ${profileName}` : ''}</Text>
         <Text style={styles.subtitle}>
-          EXIF metadata stripped · Direct encrypted upload · Auto-deleted after analysis
+          EXIF stripped · Fast compressed upload · Auto-deleted after analysis
         </Text>
 
         <View style={styles.reviewRow}>
           <View style={styles.reviewCard}>
-            <Text style={styles.cardLabel}>1. Front (A-Pose)</Text>
-            <Text style={styles.cardStatus}>{state.frontFrame ? 'Ready' : 'Missing'}</Text>
+            {state.frontFrame ? (
+              <Image source={{ uri: state.frontFrame.uri }} style={styles.previewImg} />
+            ) : (
+              <View style={styles.previewPlaceholder}>
+                <Text style={styles.placeholderText}>No photo</Text>
+              </View>
+            )}
+            <Text style={styles.cardLabel}>1. Front</Text>
+            <Text style={styles.cardMeta}>
+              {state.frontFrame?.source === 'gallery' ? 'From Gallery' : 'Camera'}
+            </Text>
             <Pressable disabled={busy} onPress={() => dispatch({ type: 'RETAKE_FRONT' })}>
-              <Text style={styles.linkText}>Retake Front</Text>
+              <Text style={styles.linkText}>Retake</Text>
             </Pressable>
           </View>
+
           <View style={styles.reviewCard}>
-            <Text style={styles.cardLabel}>2. Side (Profile)</Text>
-            <Text style={styles.cardStatus}>{state.sideFrame ? 'Ready' : 'Missing'}</Text>
+            {state.sideFrame ? (
+              <Image source={{ uri: state.sideFrame.uri }} style={styles.previewImg} />
+            ) : (
+              <View style={styles.previewPlaceholder}>
+                <Text style={styles.placeholderText}>No photo</Text>
+              </View>
+            )}
+            <Text style={styles.cardLabel}>2. Side</Text>
+            <Text style={styles.cardMeta}>
+              {state.sideFrame?.source === 'gallery' ? 'From Gallery' : 'Camera'}
+            </Text>
             <Pressable disabled={busy} onPress={() => dispatch({ type: 'RETAKE_SIDE' })}>
-              <Text style={styles.linkText}>Retake Side</Text>
+              <Text style={styles.linkText}>Retake</Text>
             </Pressable>
           </View>
         </View>
@@ -151,9 +198,9 @@ export function GuidedCaptureScreen({ onSubmitFrames, onCancel }: GuidedCaptureS
           </View>
         )}
 
-        {state.errorMessage && (
+        {(state.errorMessage || pickerError) && (
           <View style={styles.errorBox}>
-            <Text style={styles.errorText}>{state.errorMessage}</Text>
+            <Text style={styles.errorText}>{state.errorMessage ?? pickerError}</Text>
           </View>
         )}
 
@@ -165,37 +212,89 @@ export function GuidedCaptureScreen({ onSubmitFrames, onCancel }: GuidedCaptureS
           {busy ? (
             <ActivityIndicator color="#FFFFFF" />
           ) : (
-            <Text style={styles.primaryBtnText}>Upload Securely &amp; Analyze</Text>
+            <Text style={styles.primaryBtnText}>Analyze Measurements</Text>
           )}
         </Pressable>
+
+        {onCancel && (
+          <Pressable disabled={busy} onPress={onCancel} style={styles.cancelRow}>
+            <Text style={styles.cancelText}>Cancel</Text>
+          </Pressable>
+        )}
       </SafeAreaView>
     );
   }
 
-  const pose = state.step === 'side_align' ? 'side' : 'front';
+  if (!permission) {
+    return (
+      <SafeAreaView style={styles.center}>
+        <ActivityIndicator size="large" color="#3B82F6" />
+      </SafeAreaView>
+    );
+  }
+
+  if (!permission.granted) {
+    return (
+      <SafeAreaView style={styles.center}>
+        <Text style={styles.title}>Capture or Pick Photos</Text>
+        <Text style={styles.subtitle}>
+          Allow camera access for guided capture, or pick Front &amp; Side photos directly from your
+          gallery.
+        </Text>
+        {pickerError && <Text style={styles.errorText}>{pickerError}</Text>}
+        <Pressable style={styles.primaryBtnFull} onPress={requestPermission}>
+          <Text style={styles.primaryBtnText}>Allow Camera</Text>
+        </Pressable>
+        <Pressable
+          style={styles.secondaryBtnFull}
+          onPress={() => handlePickFromGallery(currentSlot)}
+        >
+          <Text style={styles.secondaryBtnText}>
+            Pick {currentSlot === 'front' ? 'Front' : 'Side'} from Gallery
+          </Text>
+        </Pressable>
+        {onCancel && (
+          <Pressable onPress={onCancel}>
+            <Text style={styles.cancelText}>Back</Text>
+          </Pressable>
+        )}
+      </SafeAreaView>
+    );
+  }
 
   return (
     <View style={styles.cameraRoot}>
       <CameraView ref={cameraRef} style={StyleSheet.absoluteFill} facing="back" />
 
       <SilhouetteGuide
-        pose={pose}
+        pose={currentSlot}
         aligned={quality.canCapture}
         hasWarning={quality.baggyClothingSuspected}
       />
 
       <SafeAreaView style={styles.overlayChrome}>
         <View style={styles.topBar}>
-          <Pressable onPress={onCancel}>
-            <Text style={styles.overlayAction}>Cancel</Text>
+          <Pressable onPress={onCancel} style={styles.topBtn}>
+            <Text style={styles.overlayAction}>Back</Text>
           </Pressable>
           <Text style={styles.stepPill}>
-            {pose === 'front' ? '1 / 2 · Front A-Pose' : '2 / 2 · Side Profile'}
+            {currentSlot === 'front' ? '1 / 2 · Front' : '2 / 2 · Side'}
+            {profileName ? ` (${profileName})` : ''}
           </Text>
-          <View style={{ width: 48 }} />
+          <Pressable
+            onPress={() => handlePickFromGallery(currentSlot)}
+            style={styles.galleryTopBtn}
+          >
+            <Text style={styles.galleryTopText}>Gallery</Text>
+          </Pressable>
         </View>
 
         <View style={styles.bottomDeck}>
+          {pickerError && (
+            <View style={styles.errorBox}>
+              <Text style={styles.errorText}>{pickerError}</Text>
+            </View>
+          )}
           <Text style={styles.hintText}>{quality.hint}</Text>
 
           <View style={styles.checkRow}>
@@ -205,18 +304,34 @@ export function GuidedCaptureScreen({ onSubmitFrames, onCancel }: GuidedCaptureS
             <StatusChip label="Fitted" ok={!quality.baggyClothingSuspected} warnOnly />
           </View>
 
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={pose === 'front' ? 'Capture front photo' : 'Capture side photo'}
-            disabled={!quality.canCapture || isCapturing}
-            onPress={handleCapture}
-            style={[
-              styles.shutterOuter,
-              (!quality.canCapture || isCapturing) && styles.disabledBtn,
-            ]}
-          >
-            <View style={styles.shutterInner} />
-          </Pressable>
+          <View style={styles.shutterRow}>
+            <Pressable
+              style={styles.galleryBtn}
+              disabled={isCapturing}
+              onPress={() => handlePickFromGallery(currentSlot)}
+            >
+              <Text style={styles.galleryBtnText}>Gallery</Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={currentSlot === 'front' ? 'Capture front photo' : 'Capture side photo'}
+              disabled={!quality.canCapture || isCapturing}
+              onPress={handleCapture}
+              style={[
+                styles.shutterOuter,
+                (!quality.canCapture || isCapturing) && styles.disabledBtn,
+              ]}
+            >
+              {isCapturing ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <View style={styles.shutterInner} />
+              )}
+            </Pressable>
+
+            <View style={styles.shutterSpacer} />
+          </View>
         </View>
       </SafeAreaView>
     </View>
@@ -240,21 +355,29 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     paddingTop: 12,
   },
-  overlayAction: { color: '#FFFFFF', fontSize: 15, fontWeight: '600', width: 48 },
+  topBtn: { paddingHorizontal: 8, paddingVertical: 6 },
+  overlayAction: { color: '#FFFFFF', fontSize: 15, fontWeight: '600' },
   stepPill: {
     color: '#FFFFFF',
-    backgroundColor: 'rgba(0,0,0,0.6)',
+    backgroundColor: 'rgba(0,0,0,0.65)',
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: 999,
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '700',
     overflow: 'hidden',
   },
-  bottomDeck: { alignItems: 'center', paddingHorizontal: 20, paddingBottom: 24, gap: 14 },
+  galleryTopBtn: {
+    backgroundColor: 'rgba(37,99,235,0.85)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  galleryTopText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  bottomDeck: { alignItems: 'center', paddingHorizontal: 20, paddingBottom: 24, gap: 12 },
   hintText: {
     color: '#FFFFFF',
     backgroundColor: 'rgba(0,0,0,0.65)',
@@ -276,6 +399,25 @@ const styles = StyleSheet.create({
   },
   dot: { width: 8, height: 8, borderRadius: 4 },
   chipText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600' },
+  shutterRow: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+    paddingTop: 4,
+  },
+  galleryBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: 'rgba(15,23,42,0.8)',
+    borderWidth: 1,
+    borderColor: '#475569',
+    minWidth: 74,
+    alignItems: 'center',
+  },
+  galleryBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  shutterSpacer: { minWidth: 74 },
   shutterOuter: {
     width: 74,
     height: 74,
@@ -287,26 +429,85 @@ const styles = StyleSheet.create({
   },
   shutterInner: { width: 58, height: 58, borderRadius: 29, backgroundColor: '#FFFFFF' },
   disabledBtn: { opacity: 0.45 },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, gap: 16 },
-  reviewContainer: { flex: 1, padding: 20, justifyContent: 'center', gap: 16, backgroundColor: '#0F172A' },
-  title: { fontSize: 22, fontWeight: '700', color: '#F8FAFC', textAlign: 'center' },
+  center: {
+    flex: 1,
+    backgroundColor: '#0F172A',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+    gap: 14,
+  },
+  reviewContainer: {
+    flex: 1,
+    padding: 20,
+    justifyContent: 'center',
+    gap: 16,
+    backgroundColor: '#0F172A',
+  },
+  title: { fontSize: 22, fontWeight: '800', color: '#F8FAFC', textAlign: 'center' },
   subtitle: { fontSize: 13, color: '#94A3B8', textAlign: 'center', lineHeight: 19 },
   reviewRow: { flexDirection: 'row', gap: 12 },
   reviewCard: {
     flex: 1,
-    padding: 16,
+    padding: 12,
     borderRadius: 16,
     backgroundColor: '#1E293B',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
-  cardLabel: { color: '#F8FAFC', fontSize: 14, fontWeight: '600' },
-  cardStatus: { color: '#22C55E', fontSize: 13, fontWeight: '700' },
-  linkText: { color: '#60A5FA', fontSize: 13, fontWeight: '600' },
-  warningBox: { padding: 12, borderRadius: 12, borderWidth: 1, borderColor: '#F59E0B', backgroundColor: '#1E293B' },
+  previewImg: { width: '100%', height: 180, borderRadius: 12, backgroundColor: '#0F172A' },
+  previewPlaceholder: {
+    width: '100%',
+    height: 180,
+    borderRadius: 12,
+    backgroundColor: '#0F172A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  placeholderText: { color: '#64748B', fontSize: 12 },
+  cardLabel: { color: '#F8FAFC', fontSize: 14, fontWeight: '700' },
+  cardMeta: { color: '#94A3B8', fontSize: 12 },
+  linkText: { color: '#60A5FA', fontSize: 13, fontWeight: '700', paddingVertical: 2 },
+  warningBox: {
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#F59E0B',
+    backgroundColor: '#1E293B',
+  },
   warningText: { color: '#FDE68A', fontSize: 13 },
-  errorBox: { padding: 12, borderRadius: 12, borderWidth: 1, borderColor: '#EF4444', backgroundColor: '#1E293B' },
-  errorText: { color: '#FECACA', fontSize: 13 },
-  primaryBtn: { backgroundColor: '#2563EB', paddingVertical: 15, borderRadius: 14, alignItems: 'center' },
+  errorBox: {
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#EF4444',
+    backgroundColor: '#1E293B',
+  },
+  errorText: { color: '#FECACA', fontSize: 13, textAlign: 'center' },
+  primaryBtn: {
+    backgroundColor: '#2563EB',
+    paddingVertical: 15,
+    borderRadius: 14,
+    alignItems: 'center',
+  },
+  primaryBtnFull: {
+    width: '100%',
+    backgroundColor: '#2563EB',
+    paddingVertical: 15,
+    borderRadius: 14,
+    alignItems: 'center',
+  },
+  secondaryBtnFull: {
+    width: '100%',
+    backgroundColor: '#1E293B',
+    borderWidth: 1,
+    borderColor: '#475569',
+    paddingVertical: 15,
+    borderRadius: 14,
+    alignItems: 'center',
+  },
+  secondaryBtnText: { color: '#F8FAFC', fontSize: 15, fontWeight: '700' },
   primaryBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  cancelRow: { alignItems: 'center', paddingVertical: 6 },
+  cancelText: { color: '#94A3B8', fontSize: 14, fontWeight: '600' },
 });

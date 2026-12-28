@@ -118,6 +118,8 @@ export class ScanPipelineService {
     userId: string;
     scanId: string;
     captureWarnings?: CaptureWarning[];
+    frontImageBase64?: string | null;
+    sideImageBase64?: string | null;
   }): Promise<ScanRecord> {
     const scan = this.store.getScan(input.userId, input.scanId);
     if (!scan) throw new NotFoundError('Scan not found.');
@@ -156,6 +158,8 @@ export class ScanPipelineService {
         weightAnchorKg: scan.weightAnchorKg,
         frontObjectKey: scan.frontObjectKey,
         sideObjectKey: scan.sideObjectKey,
+        frontImageBase64: input.frontImageBase64 ?? null,
+        sideImageBase64: input.sideImageBase64 ?? null,
         captureWarnings: warnings,
       });
 

@@ -14,6 +14,7 @@ export interface ProfilesHistoryScreenProps {
   activeProfileId: string;
   historyPoints: HistoryPointDto[];
   onSelectProfile: (profileId: string) => void;
+  onDeleteProfile?: (profileId: string) => void;
   onAddProfile: () => void;
   onStartScan: (profileId: string) => void;
 }
@@ -23,6 +24,7 @@ export function ProfilesHistoryScreen({
   activeProfileId,
   historyPoints,
   onSelectProfile,
+  onDeleteProfile,
   onAddProfile,
   onStartScan,
 }: ProfilesHistoryScreenProps) {
@@ -54,7 +56,18 @@ export function ProfilesHistoryScreen({
                 <Text style={styles.profileName}>{prof.displayName}</Text>
                 <Text style={styles.profileMeta}>
                   {prof.relationship} · {prof.sizingBlock}
+                  {prof.heightAnchorCm ? ` · ${prof.heightAnchorCm} cm` : ''}
                 </Text>
+                {onDeleteProfile && profiles.length > 1 && (
+                  <Pressable
+                    onPress={() => onDeleteProfile(prof.id)}
+                    style={{ marginTop: 8 }}
+                  >
+                    <Text style={{ color: '#F87171', fontSize: 12, fontWeight: '600' }}>
+                      Remove
+                    </Text>
+                  </Pressable>
+                )}
               </Pressable>
             );
           })}

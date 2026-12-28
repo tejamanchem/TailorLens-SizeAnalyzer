@@ -58,6 +58,11 @@ const completeScanSchema = z
         ]),
       )
       .optional(),
+    frontImageBase64: z.string().nullable().optional(),
+    sideImageBase64: z.string().nullable().optional(),
+    sync: z.boolean().optional(),
+    fitPref: z.enum(['slim', 'regular', 'relaxed']).optional(),
+    region: z.enum(['ALPHA', 'IN', 'US', 'UK', 'EU']).optional(),
   })
   .optional();
 
@@ -84,7 +89,7 @@ export async function buildApp() {
   const cvClient = new HttpCVClient(config);
   const pipeline = new ScanPipelineService({ config, store, storage, cvClient });
 
-  const app = Fastify({ logger: true });
+  const app = Fastify({ logger: true, bodyLimit: 12 * 1024 * 1024 });
   await app.register(cors, { origin: true });
 
   app.setErrorHandler((err, _req, reply) => {
@@ -180,13 +185,34 @@ export async function buildApp() {
     const body = completeScanSchema.parse(req.body);
     const userId = resolveUserId(req);
 
-    // Kick off pipeline asynchronously (BullMQ queue consumer in production).
+    // Fast single-roundtrip path used by mobile app for instant UX.
+    if (body?.sync) {
+      await pipeline.runPipelineAfterUpload({
+        userId,
+        scanId,
+        captureWarnings: body.captureWarnings,
+        frontImageBase64: body.frontImageBase64,
+        sideImageBase64: body.sideImageBase64,
+      });
+      return reply.status(200).send(
+        pipeline.getResults({
+          userId,
+          scanId,
+          fitPref: body.fitPref,
+          region: body.region,
+        }),
+      );
+    }
+
+    // Async background path (BullMQ queue consumer in production).
     setImmediate(() => {
       pipeline
         .runPipelineAfterUpload({
           userId,
           scanId,
           captureWarnings: body?.captureWarnings,
+          frontImageBase64: body?.frontImageBase64,
+          sideImageBase64: body?.sideImageBase64,
         })
         .catch((err) => app.log.error({ err, scanId }, 'Scan pipeline failed'));
     });

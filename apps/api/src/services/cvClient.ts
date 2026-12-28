@@ -17,6 +17,8 @@ export interface CVWorkerRequest {
   weightAnchorKg: number | null;
   frontObjectKey: string;
   sideObjectKey: string;
+  frontImageBase64?: string | null;
+  sideImageBase64?: string | null;
   captureWarnings: CaptureWarning[];
 }
 
@@ -67,31 +69,41 @@ export class LocalMockCVClient implements CVClient {
     const overallConf = Math.round(Math.max(45, Math.min(97, baseConf)) * 10) / 10;
     const errScale = (request.heightAnchorCm != null ? 1.0 : 1.65) * (warnings.has('baggy_clothing') ? 1.45 : 1.0);
 
+    const imageSeed =
+      (request.frontImageBase64 ? request.frontImageBase64.slice(0, 256) : '') +
+      (request.sideImageBase64 ? request.sideImageBase64.slice(0, 256) : '') +
+      request.scanId;
+    const hash = createHash('sha256').update(imageSeed).digest();
+    const shapeRatio =
+      request.frontImageBase64 || request.sideImageBase64
+        ? weightRatio * (0.9 + (hash[1]! / 255) * 0.22)
+        : weightRatio;
+
     const bases: Array<[MeasurementKey, number, number, number]> =
       request.sizingBlock === 'male'
         ? [
             ['height', heightCm, 0.4, 96],
-            ['shoulder_width', 44.8 * heightRatio, 0.8, 92],
-            ['chest_bust', 101.6 * heightRatio * weightRatio, 1.3, 91],
-            ['waist', 84.2 * heightRatio * weightRatio, 1.3, 90],
-            ['hip', 98.0 * heightRatio * weightRatio, 1.1, 92],
+            ['shoulder_width', 44.8 * heightRatio * (0.95 + 0.05 * (shapeRatio / weightRatio)), 0.8, 92],
+            ['chest_bust', 101.6 * heightRatio * shapeRatio, 1.3, 91],
+            ['waist', 84.2 * heightRatio * shapeRatio, 1.3, 90],
+            ['hip', 98.0 * heightRatio * shapeRatio, 1.1, 92],
             ['sleeve', 62.0 * heightRatio, 0.9, 89],
             ['inseam', 79.0 * heightRatio, 1.0, 91],
             ['outseam', 103.5 * heightRatio, 1.1, 90],
-            ['thigh', 57.0 * heightRatio * weightRatio, 0.9, 88],
-            ['neck_collar', 39.1 * weightRatio, 0.5, 87],
+            ['thigh', 57.0 * heightRatio * shapeRatio, 0.9, 88],
+            ['neck_collar', 39.1 * (0.9 + 0.1 * shapeRatio), 0.5, 87],
           ]
         : [
             ['height', heightCm, 0.4, 96],
-            ['shoulder_width', 38.4 * heightRatio, 0.7, 92],
-            ['chest_bust', 90.5 * heightRatio * weightRatio, 1.2, 91],
-            ['waist', 71.4 * heightRatio * weightRatio, 1.2, 90],
-            ['hip', 95.8 * heightRatio * weightRatio, 1.1, 92],
+            ['shoulder_width', 38.4 * heightRatio * (0.95 + 0.05 * (shapeRatio / weightRatio)), 0.7, 92],
+            ['chest_bust', 90.5 * heightRatio * shapeRatio, 1.2, 91],
+            ['waist', 71.4 * heightRatio * shapeRatio, 1.2, 90],
+            ['hip', 95.8 * heightRatio * shapeRatio, 1.1, 92],
             ['sleeve', 57.0 * heightRatio, 0.8, 89],
             ['inseam', 74.8 * heightRatio, 0.9, 91],
             ['outseam', 98.5 * heightRatio, 1.0, 90],
-            ['thigh', 53.8 * heightRatio * weightRatio, 0.8, 88],
-            ['neck_collar', 35.2 * weightRatio, 0.5, 87],
+            ['thigh', 53.8 * heightRatio * shapeRatio, 0.8, 88],
+            ['neck_collar', 35.2 * (0.9 + 0.1 * shapeRatio), 0.5, 87],
           ];
 
     return {

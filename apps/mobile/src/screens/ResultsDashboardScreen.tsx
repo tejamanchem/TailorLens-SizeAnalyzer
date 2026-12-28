@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Pressable,
   SafeAreaView,
@@ -7,8 +7,13 @@ import {
   Text,
   View,
 } from 'react-native';
+import {
+  ATHLETIC_BOTTOMS_CHARTS,
+  JEANS_WAIST_CHARTS,
+  TOPS_CHARTS,
+} from '../../../../packages/sizing-engine/src/charts.ts';
 import { computeSizing } from '../../../../packages/sizing-engine/src/engine.ts';
-import { inchesToCm, roundHalfInch } from '../../../../packages/sizing-engine/src/units.ts';
+import { cmToInches, inchesToCm, roundHalfInch } from '../../../../packages/sizing-engine/src/units.ts';
 import type {
   CaptureWarning,
   FitPreference,
@@ -43,15 +48,11 @@ export interface ResultsDashboardScreenProps {
   hasHeightAnchor: boolean;
   captureWarnings?: CaptureWarning[];
   initialManualCollarIn?: number | null;
-  onCollarOverride?: (collarInches: number) => void;
+  onCollarOverride?: (collarInches: number | null) => void;
   onNewScan?: () => void;
+  onScanNewPerson?: () => void;
 }
 
-/**
- * Interactive Results Dashboard running `@tailorlens/sizing-engine` locally
- * for zero-latency Slim / Regular / Relaxed toggling, region conversion,
- * and manual dress-shirt collar overrides.
- */
 export function ResultsDashboardScreen({
   profileName,
   sizingBlock,
@@ -64,12 +65,24 @@ export function ResultsDashboardScreen({
   initialManualCollarIn = null,
   onCollarOverride,
   onNewScan,
+  onScanNewPerson,
 }: ResultsDashboardScreenProps) {
   const [fitPref, setFitPref] = useState<FitPreference>(initialFitPref);
   const [region, setRegion] = useState<SizeRegion>(initialRegion);
   const [unit, setUnit] = useState<UnitPreference>(initialUnit);
   const [tab, setTab] = useState<GarmentGroup>('tops');
   const [manualCollarIn, setManualCollarIn] = useState<number | null>(initialManualCollarIn);
+  const [showFullChart, setShowFullChart] = useState<boolean>(true);
+
+  useEffect(() => {
+    setManualCollarIn(initialManualCollarIn);
+  }, [initialManualCollarIn, profileName]);
+
+  useEffect(() => {
+    setFitPref(initialFitPref);
+    setRegion(initialRegion);
+    setUnit(initialUnit);
+  }, [initialFitPref, initialRegion, initialUnit, profileName]);
 
   const result = useMemo(
     () =>
@@ -90,6 +103,21 @@ export function ResultsDashboardScreen({
     [result.recommendations, tab],
   );
 
+  const primaryAlphaForChart = useMemo(() => {
+    if (tab === 'tops') {
+      return result.recommendations.find((r) => r.categoryId === 'tshirt')?.alphaEquivalent;
+    }
+    if (tab === 'bottoms') {
+      return result.recommendations.find((r) => r.categoryId === 'track_pants')?.alphaEquivalent;
+    }
+    return result.recommendations.find((r) => r.categoryId === 'collar_neck')?.alphaEquivalent;
+  }, [result.recommendations, tab]);
+
+  const referenceChart = useMemo(() => {
+    if (tab === 'bottoms') return ATHLETIC_BOTTOMS_CHARTS[sizingBlock];
+    return TOPS_CHARTS[sizingBlock];
+  }, [tab, sizingBlock]);
+
   const collarRec = result.recommendations.find((r) => r.categoryId === 'collar_neck');
   const currentCollarIn = roundHalfInch(
     manualCollarIn ?? collarRec?.extras?.collarInches ?? 15.5,
@@ -101,6 +129,11 @@ export function ResultsDashboardScreen({
     onCollarOverride?.(next);
   };
 
+  const resetCollar = () => {
+    setManualCollarIn(null);
+    onCollarOverride?.(null);
+  };
+
   const badgeColor =
     result.overallConfidenceBand === 'high'
       ? '#22C55E'
@@ -108,13 +141,20 @@ export function ResultsDashboardScreen({
         ? '#F59E0B'
         : '#EF4444';
 
+  const summaryTopAlpha =
+    result.recommendations.find((r) => r.categoryId === 'tshirt')?.alphaEquivalent ?? '-';
+  const summaryJeans =
+    result.recommendations.find((r) => r.categoryId === 'jeans_trousers')?.sizeLabel ?? '-';
+
   return (
     <SafeAreaView style={styles.root}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.headerRow}>
-          <View>
+          <View style={{ flex: 1 }}>
             <Text style={styles.title}>{profileName}&apos;s Fit Profile</Text>
-            <Text style={styles.subtitle}>Fit engine v{result.engineVersion}</Text>
+            <Text style={styles.subtitle}>
+              Top: {summaryTopAlpha} · Bottom: {summaryJeans} · {sizingBlock}
+            </Text>
           </View>
           <View style={[styles.confBadge, { borderColor: badgeColor }]}>
             <View style={[styles.confDot, { backgroundColor: badgeColor }]} />
@@ -191,7 +231,7 @@ export function ResultsDashboardScreen({
           ))}
         </View>
 
-        {/* Category Recommendations */}
+        {/* Category Recommendations — Always show Alpha (XS-XXL) + Region Size */}
         <View style={styles.recList}>
           {activeRecommendations.map((rec) => (
             <View key={rec.categoryId} style={styles.recCard}>
@@ -205,7 +245,10 @@ export function ResultsDashboardScreen({
                 )}
               </View>
               <View style={styles.sizePill}>
-                <Text style={styles.sizePillText}>{rec.sizeLabel}</Text>
+                <Text style={styles.sizePillAlpha}>{rec.alphaEquivalent}</Text>
+                {rec.sizeLabel !== rec.alphaEquivalent && (
+                  <Text style={styles.sizePillSub}>{rec.sizeLabel}</Text>
+                )}
               </View>
             </View>
           ))}
@@ -214,7 +257,7 @@ export function ResultsDashboardScreen({
             <View style={styles.overrideCard}>
               <Text style={styles.cardTitle}>Quick Manual Tape-Measure Override</Text>
               <Text style={styles.recMeta}>
-                Source: {manualCollarIn != null ? 'Manual override' : 'CV estimate'}
+                Source: {manualCollarIn != null ? 'Manual override' : 'Estimated'}
               </Text>
               <View style={styles.stepperRow}>
                 <Pressable style={styles.stepBtn} onPress={() => adjustCollar(-0.5)}>
@@ -226,13 +269,85 @@ export function ResultsDashboardScreen({
                 </Pressable>
               </View>
               {manualCollarIn != null && (
-                <Pressable onPress={() => setManualCollarIn(null)}>
-                  <Text style={styles.resetLink}>Reset to CV estimate</Text>
+                <Pressable onPress={resetCollar}>
+                  <Text style={styles.resetLink}>Reset to Estimate</Text>
                 </Pressable>
               )}
             </View>
           )}
         </View>
+
+        {/* Full Size Chart Matrix (XS / S / M / L / XL / XXL) */}
+        <Pressable
+          style={styles.chartHeader}
+          onPress={() => setShowFullChart((prev) => !prev)}
+        >
+          <Text style={styles.sectionLabel}>
+            All Sizes ({sizingBlock} · XS – XXL)
+          </Text>
+          <Text style={styles.chartToggleText}>{showFullChart ? 'Hide' : 'Show'}</Text>
+        </Pressable>
+
+        {showFullChart && (
+          <View style={styles.chartCard}>
+            <View style={styles.chartRowHead}>
+              <Text style={[styles.chartHeadText, { width: 46 }]}>Size</Text>
+              <Text style={[styles.chartHeadText, { flex: 1 }]}>
+                {tab === 'bottoms' ? 'Hip Range' : 'Chest / Bust Range'}
+              </Text>
+              <Text style={[styles.chartHeadText, { width: 78, textAlign: 'right' }]}>
+                {region}
+              </Text>
+            </View>
+            {referenceChart.map((band) => {
+              const matched = band.alpha === primaryAlphaForChart;
+              const rangeText =
+                unit === 'in'
+                  ? `${cmToInches(band.minCm, 1)}" – ${cmToInches(band.maxCm, 1)}"`
+                  : `${band.minCm} – ${band.maxCm} cm`;
+              return (
+                <View
+                  key={band.alpha}
+                  style={[styles.chartRow, matched && styles.chartRowMatched]}
+                >
+                  <Text
+                    style={[
+                      styles.chartCellAlpha,
+                      { width: 46 },
+                      matched && styles.chartCellMatched,
+                    ]}
+                  >
+                    {band.alpha}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.chartCell,
+                      { flex: 1 },
+                      matched && styles.chartCellMatched,
+                    ]}
+                  >
+                    {rangeText}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.chartCell,
+                      { width: 78, textAlign: 'right' },
+                      matched && styles.chartCellMatched,
+                    ]}
+                  >
+                    {band.regions[region]}
+                    {matched ? ' ✓' : ''}
+                  </Text>
+                </View>
+              );
+            })}
+            {tab === 'bottoms' && (
+              <Text style={styles.chartFootnote}>
+                Jeans/trousers use true waist sizes ({JEANS_WAIST_CHARTS[sizingBlock].map((b) => `${b.alpha}:${b.regions.IN}`).join(' · ')}).
+              </Text>
+            )}
+          </View>
+        )}
 
         {/* Dual-unit Body Measurements Grid */}
         <Text style={styles.sectionLabel}>Estimated Body Measurements (in &amp; cm)</Text>
@@ -251,11 +366,18 @@ export function ResultsDashboardScreen({
           ))}
         </View>
 
-        {onNewScan && (
-          <Pressable style={styles.primaryBtn} onPress={onNewScan}>
-            <Text style={styles.primaryBtnText}>Run New Guided Scan</Text>
-          </Pressable>
-        )}
+        <View style={styles.actionRow}>
+          {onNewScan && (
+            <Pressable style={[styles.primaryBtn, { flex: 1 }]} onPress={onNewScan}>
+              <Text style={styles.primaryBtnText}>Re-scan {profileName}</Text>
+            </Pressable>
+          )}
+          {onScanNewPerson && (
+            <Pressable style={[styles.secondaryBtn, { flex: 1 }]} onPress={onScanNewPerson}>
+              <Text style={styles.secondaryBtnText}>Different Person</Text>
+            </Pressable>
+          )}
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -264,9 +386,9 @@ export function ResultsDashboardScreen({
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#0F172A' },
   content: { padding: 18, gap: 14 },
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  title: { color: '#F8FAFC', fontSize: 22, fontWeight: '800' },
-  subtitle: { color: '#94A3B8', fontSize: 12, marginTop: 2 },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
+  title: { color: '#F8FAFC', fontSize: 21, fontWeight: '800' },
+  subtitle: { color: '#94A3B8', fontSize: 12, marginTop: 2, textTransform: 'capitalize' },
   confBadge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -341,12 +463,13 @@ const styles = StyleSheet.create({
   sizePill: {
     backgroundColor: '#2563EB',
     paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingVertical: 8,
     borderRadius: 12,
-    minWidth: 64,
+    minWidth: 74,
     alignItems: 'center',
   },
-  sizePillText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
+  sizePillAlpha: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' },
+  sizePillSub: { color: '#DBEAFE', fontSize: 11, fontWeight: '600', marginTop: 1 },
   overrideCard: { backgroundColor: '#1E293B', borderRadius: 14, padding: 14, gap: 10, alignItems: 'center' },
   cardTitle: { color: '#F8FAFC', fontSize: 14, fontWeight: '700' },
   stepperRow: { flexDirection: 'row', alignItems: 'center', gap: 20 },
@@ -354,12 +477,53 @@ const styles = StyleSheet.create({
   stepBtnText: { color: '#E2E8F0', fontSize: 13, fontWeight: '700' },
   collarReadout: { color: '#F8FAFC', fontSize: 22, fontWeight: '800' },
   resetLink: { color: '#60A5FA', fontSize: 12, fontWeight: '600' },
+  chartHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 4,
+  },
+  chartToggleText: { color: '#60A5FA', fontSize: 12, fontWeight: '700' },
+  chartCard: {
+    backgroundColor: '#1E293B',
+    borderRadius: 14,
+    padding: 12,
+    gap: 4,
+  },
+  chartRowHead: {
+    flexDirection: 'row',
+    paddingBottom: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: '#334155',
+  },
+  chartHeadText: { color: '#94A3B8', fontSize: 11, fontWeight: '700', textTransform: 'uppercase' },
+  chartRow: {
+    flexDirection: 'row',
+    paddingVertical: 7,
+    paddingHorizontal: 6,
+    borderRadius: 8,
+  },
+  chartRowMatched: { backgroundColor: '#172554', borderWidth: 1, borderColor: '#3B82F6' },
+  chartCellAlpha: { color: '#F8FAFC', fontSize: 13, fontWeight: '800' },
+  chartCell: { color: '#CBD5E1', fontSize: 12, fontWeight: '500' },
+  chartCellMatched: { color: '#93C5FD', fontWeight: '700' },
+  chartFootnote: { color: '#64748B', fontSize: 11, paddingTop: 6, lineHeight: 15 },
   sectionLabel: { color: '#94A3B8', fontSize: 12, fontWeight: '700', textTransform: 'uppercase', marginTop: 4 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   metricTile: { width: '48%', backgroundColor: '#1E293B', borderRadius: 12, padding: 12, gap: 2 },
   metricLabel: { color: '#94A3B8', fontSize: 12 },
   metricPrimary: { color: '#F8FAFC', fontSize: 16, fontWeight: '800' },
   metricSecondary: { color: '#64748B', fontSize: 11 },
-  primaryBtn: { backgroundColor: '#2563EB', borderRadius: 14, paddingVertical: 15, alignItems: 'center', marginTop: 6 },
-  primaryBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  actionRow: { flexDirection: 'row', gap: 10, marginTop: 6 },
+  primaryBtn: { backgroundColor: '#2563EB', borderRadius: 14, paddingVertical: 14, alignItems: 'center' },
+  primaryBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  secondaryBtn: {
+    backgroundColor: '#1E293B',
+    borderWidth: 1,
+    borderColor: '#475569',
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: 'center',
+  },
+  secondaryBtnText: { color: '#F8FAFC', fontSize: 14, fontWeight: '700' },
 });

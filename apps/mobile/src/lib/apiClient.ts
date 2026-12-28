@@ -156,10 +156,28 @@ export class TailorLensApiClient {
     }
   }
 
-  completeScanUpload(scanId: string, captureWarnings: CaptureWarning[] = []): Promise<void> {
-    return this.request<void>(`/v1/scans/${scanId}/complete`, {
+  async warmup(): Promise<void> {
+    try {
+      await fetch(`${this.baseUrl}/health`, { method: 'GET' });
+    } catch {
+      // Best-effort wakeup for sleeping free-tier hosts.
+    }
+  }
+
+  completeScanUpload(
+    scanId: string,
+    payload: {
+      captureWarnings?: CaptureWarning[];
+      frontImageBase64?: string | null;
+      sideImageBase64?: string | null;
+      sync?: boolean;
+      fitPref?: FitPreference;
+      region?: SizeRegion;
+    } = {},
+  ): Promise<ScanResultDto> {
+    return this.request<ScanResultDto>(`/v1/scans/${scanId}/complete`, {
       method: 'POST',
-      body: JSON.stringify({ captureWarnings }),
+      body: JSON.stringify(payload),
     });
   }
 

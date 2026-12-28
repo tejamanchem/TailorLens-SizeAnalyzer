@@ -24,6 +24,12 @@
           "cameraPermission": "Allow TailorLens to access your camera for guided body measurement capture."
         }
       ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow TailorLens to select Front and Side photos from your library for body measurement estimation."
+        }
+      ],
       "expo-secure-store"
     ],
     "extra": {
