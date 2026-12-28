@@ -11,6 +11,7 @@
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
     "lint": "turbo run lint",
+    "postinstall": "node -e \"if(process.env.EAS_BUILD){require('node:child_process').execSync('npm --prefix apps/mobile ci --include=dev',{stdio:'inherit'})}\"",
     "infra:up": "docker compose -f infra/docker-compose.yml up -d",
     "infra:down": "docker compose -f infra/docker-compose.yml down"
   },
