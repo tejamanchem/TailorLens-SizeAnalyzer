@@ -1,0 +1,571 @@
+openapi: 3.1.0
+info:
+  title: TailorLens API & CV Worker Contract
+  version: 1.0.0
+  description: |
+    Canonical REST contract connecting:
+      1. React Native Mobile App <-> Node.js (Fastify) Orchestration API (/v1/*)
+      2. Node.js API <-> Python FastAPI CV Worker (/internal/v1/*)
+
+    All biometric uploads use direct pre-signed PUT URLs with short TTLs.
+    Raw images never pass through the Node.js API and are deleted immediately
+    after the `mesh.fitted` stage completes or fails.
+servers:
+  - url: https://api.tailorlens.app
+    description: Production API
+  - url: http://localhost:3000
+    description: Local API
+  - url: http://localhost:8000
+    description: Local Mock CV Worker (internal routes)
+
+tags:
+  - name: Consents
+  - name: Profiles
+  - name: Scans
+  - name: Sizing
+  - name: SizeCharts
+  - name: CVWorkerInternal
+
+security:
+  - BearerAuth: []
+
+paths:
+  /v1/consents/biometric:
+    post:
+      tags: [Consents]
+      summary: Record explicit biometric photo processing consent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [policyVersion, accepted]
+              properties:
+                policyVersion:
+                  type: string
+                  example: 2026-12-v1
+                accepted:
+                  type: boolean
+                  const: true
+                retentionTtlMinutes:
+                  type: integer
+                  minimum: 1
+                  maximum: 60
+                  default: 15
+                appVersion:
+                  type: string
+                  example: 1.0.0
+      responses:
+        '201':
+          description: Consent recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsentRecord'
+
+  /v1/consents/{consentId}/revoke:
+    post:
+      tags: [Consents]
+      summary: Revoke biometric consent and trigger data erasure
+      parameters:
+        - $ref: '#/components/parameters/ConsentId'
+      responses:
+        '200':
+          description: Consent revoked and erasure scheduled
+
+  /v1/profiles:
+    get:
+      tags: [Profiles]
+      summary: List self and family profiles for authenticated user
+      responses:
+        '200':
+          description: List of profiles
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Profile'
+    post:
+      tags: [Profiles]
+      summary: Create a new self or family profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProfileRequest'
+      responses:
+        '201':
+          description: Profile created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+
+  /v1/profiles/{profileId}/history:
+    get:
+      tags: [Profiles]
+      summary: Measurement drift history over time for a profile
+      parameters:
+        - $ref: '#/components/parameters/ProfileId'
+        - name: key
+          in: query
+          schema:
+            $ref: '#/components/schemas/MeasurementKey'
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 12
+            maximum: 50
+      responses:
+        '200':
+          description: Chronological measurement records
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  profileId:
+                    type: string
+                    format: uuid
+                  points:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        scanId:
+                          type: string
+                          format: uuid
+                        recordedAt:
+                          type: string
+                          format: date-time
+                        key:
+                          $ref: '#/components/schemas/MeasurementKey'
+                        valueCm:
+                          type: number
+                        valueIn:
+                          type: number
+                        stdDevCm:
+                          type: number
+
+  /v1/scans:
+    post:
+      tags: [Scans]
+      summary: Initialize scan & receive short-lived pre-signed PUT URLs
+      description: Requires an active, unrevoked `consentId`. Returns direct S3/GCS PUT slots for front and side JPEG captures (EXIF must be stripped on-device).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateScanRequest'
+      responses:
+        '201':
+          description: Scan created with pre-signed upload slots
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateScanResponse'
+        '403':
+          description: Missing or revoked biometric consent (`CONSENT_REQUIRED`)
+
+  /v1/scans/{scanId}/complete:
+    post:
+      tags: [Scans]
+      summary: Confirm direct upload finished & emit `photo.uploaded`
+      parameters:
+        - $ref: '#/components/parameters/ScanId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                captureWarnings:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/CaptureWarning'
+      responses:
+        '202':
+          description: Async CV & sizing pipeline enqueued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScanStatusResponse'
+
+  /v1/scans/{scanId}/events:
+    get:
+      tags: [Scans]
+      summary: Subscribe to live pipeline progress via Server-Sent Events (SSE)
+      parameters:
+        - $ref: '#/components/parameters/ScanId'
+      responses:
+        '200':
+          description: SSE stream emitting `photo.uploaded`, `pose.extracted`, `mesh.fitted`, `sizing.computed`
+          content:
+            text/event-stream:
+              schema:
+                type: string
+
+  /v1/scans/{scanId}/results:
+    get:
+      tags: [Sizing]
+      summary: Get full measurements (in & cm), confidence bands & garment recommendations
+      parameters:
+        - $ref: '#/components/parameters/ScanId'
+        - name: fitPref
+          in: query
+          schema:
+            $ref: '#/components/schemas/FitPreference'
+        - name: region
+          in: query
+          schema:
+            $ref: '#/components/schemas/SizeRegion'
+      responses:
+        '200':
+          description: Complete sizing result payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScanResultResponse'
+
+  /v1/scans/{scanId}/collar-override:
+    patch:
+      tags: [Sizing]
+      summary: Apply manual tape-measure collar/neck override for formal shirts
+      parameters:
+        - $ref: '#/components/parameters/ScanId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value, unit]
+              properties:
+                value:
+                  type: number
+                  example: 15.5
+                unit:
+                  $ref: '#/components/schemas/UnitPreference'
+      responses:
+        '200':
+          description: Updated formal shirt & collar recommendations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScanResultResponse'
+
+  /v1/size-charts:
+    get:
+      tags: [SizeCharts]
+      summary: Retrieve canonical cross-category size chart (Redis-cached)
+      parameters:
+        - name: sizingBlock
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/SizingBlock'
+        - name: category
+          in: query
+          schema:
+            type: string
+        - name: region
+          in: query
+          schema:
+            $ref: '#/components/schemas/SizeRegion'
+      responses:
+        '200':
+          description: Canonical size chart bands in cm and inches
+
+  # ---------------------------------------------------------------------------
+  # Internal API: Node.js Orchestrator <-> Python FastAPI CV Worker
+  # ---------------------------------------------------------------------------
+  /health:
+    get:
+      tags: [CVWorkerInternal]
+      security: []
+      summary: Health & active estimator mode check
+      responses:
+        '200':
+          description: Service healthy
+
+  /internal/v1/analyze:
+    post:
+      tags: [CVWorkerInternal]
+      security:
+        - InternalApiKey: []
+      summary: Run pose, segmentation & 3D body fitting (mock or GPU mode)
+      description: Accepts object storage keys or inline base64 images (local mock only), strips EXIF, estimates body metrics in cm with stdDev, and guarantees immediate object deletion.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CVAnalyzeRequest'
+      responses:
+        '200':
+          description: Extracted measurements & pipeline stage audit metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CVAnalyzeResponse'
+        '401':
+          description: Missing or invalid internal API key
+        '422':
+          description: Invalid image format or framing failure
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    InternalApiKey:
+      type: apiKey
+      in: header
+      name: X-Internal-API-Key
+
+  parameters:
+    ConsentId:
+      name: consentId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ProfileId:
+      name: profileId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ScanId:
+      name: scanId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    SizingBlock:
+      type: string
+      enum: [male, female]
+    UnitPreference:
+      type: string
+      enum: [in, cm]
+    FitPreference:
+      type: string
+      enum: [slim, regular, relaxed]
+    SizeRegion:
+      type: string
+      enum: [ALPHA, IN, US, UK, EU]
+    ConfidenceBand:
+      type: string
+      enum: [high, medium, low]
+    MeasurementKey:
+      type: string
+      enum:
+        - height
+        - shoulder_width
+        - chest_bust
+        - waist
+        - hip
+        - sleeve
+        - inseam
+        - outseam
+        - thigh
+        - neck_collar
+    CaptureWarning:
+      type: string
+      enum:
+        - baggy_clothing
+        - dim_light
+        - motion_blur
+        - partial_framing
+        - missing_height_anchor
+
+    ConsentRecord:
+      type: object
+      required: [id, policyVersion, grantedAt, retentionTtlMinutes]
+      properties:
+        id: { type: string, format: uuid }
+        policyVersion: { type: string }
+        grantedAt: { type: string, format: date-time }
+        retentionTtlMinutes: { type: integer }
+
+    CreateProfileRequest:
+      type: object
+      required: [displayName, sizingBlock]
+      properties:
+        displayName: { type: string }
+        relationship:
+          type: string
+          enum: [self, partner, child, parent, other]
+        sizingBlock: { $ref: '#/components/schemas/SizingBlock' }
+        preferredUnit: { $ref: '#/components/schemas/UnitPreference' }
+        preferredRegion: { $ref: '#/components/schemas/SizeRegion' }
+        defaultFitPreference: { $ref: '#/components/schemas/FitPreference' }
+        heightAnchorCm: { type: number, minimum: 80, maximum: 250 }
+        weightAnchorKg: { type: number, minimum: 15, maximum: 300 }
+
+    Profile:
+      allOf:
+        - $ref: '#/components/schemas/CreateProfileRequest'
+        - type: object
+          required: [id, createdAt]
+          properties:
+            id: { type: string, format: uuid }
+            manualCollarCm: { type: number, nullable: true }
+            createdAt: { type: string, format: date-time }
+
+    CreateScanRequest:
+      type: object
+      required: [profileId, consentId]
+      properties:
+        profileId: { type: string, format: uuid }
+        consentId: { type: string, format: uuid }
+        heightAnchorCm: { type: number, nullable: true, minimum: 80, maximum: 250 }
+        weightAnchorKg: { type: number, nullable: true, minimum: 15, maximum: 300 }
+
+    PresignedSlot:
+      type: object
+      required: [objectKey, uploadUrl, expiresAt, requiredHeaders]
+      properties:
+        objectKey: { type: string }
+        uploadUrl: { type: string, format: uri }
+        expiresAt: { type: string, format: date-time }
+        maxBytes: { type: integer, example: 10485760 }
+        requiredHeaders:
+          type: object
+          additionalProperties: { type: string }
+
+    CreateScanResponse:
+      type: object
+      required: [scanId, status, front, side]
+      properties:
+        scanId: { type: string, format: uuid }
+        status: { type: string, const: pending_upload }
+        front: { $ref: '#/components/schemas/PresignedSlot' }
+        side: { $ref: '#/components/schemas/PresignedSlot' }
+
+    ScanStatusResponse:
+      type: object
+      required: [scanId, status, progressPct]
+      properties:
+        scanId: { type: string, format: uuid }
+        status:
+          type: string
+          enum:
+            - pending_upload
+            - photo_uploaded
+            - pose_extracted
+            - mesh_fitted
+            - sizing_computed
+            - failed
+            - expired
+        progressPct: { type: integer, minimum: 0, maximum: 100 }
+        photosDeletedAt: { type: string, format: date-time, nullable: true }
+
+    MeasurementValue:
+      type: object
+      required: [key, valueCm, valueIn, stdDevCm, stdDevIn, confidencePct, confidenceBand, source]
+      properties:
+        key: { $ref: '#/components/schemas/MeasurementKey' }
+        valueCm: { type: number }
+        valueIn: { type: number }
+        stdDevCm: { type: number }
+        stdDevIn: { type: number }
+        confidencePct: { type: number }
+        confidenceBand: { $ref: '#/components/schemas/ConfidenceBand' }
+        source:
+          type: string
+          enum: [cv_estimate, manual_override]
+
+    GarmentRecommendation:
+      type: object
+      required: [categoryId, group, displayName, sizeLabel, alphaEquivalent, appliedEaseCm, confidenceBand, isBetweenSizes, explanation]
+      properties:
+        categoryId: { type: string }
+        group: { type: string, enum: [tops, bottoms, collar] }
+        displayName: { type: string }
+        sizeLabel: { type: string }
+        alphaEquivalent: { type: string }
+        secondaryCandidate: { type: string, nullable: true }
+        appliedEaseCm: { type: number }
+        stretchClass: { type: string, enum: [rigid, low_stretch, medium_stretch, high_stretch] }
+        confidenceBand: { $ref: '#/components/schemas/ConfidenceBand' }
+        isBetweenSizes: { type: boolean }
+        explanation: { type: string }
+
+    ScanResultResponse:
+      type: object
+      required: [scanId, overallConfidencePct, overallConfidenceBand, fitPref, region, measurements, recommendations]
+      properties:
+        scanId: { type: string, format: uuid }
+        overallConfidencePct: { type: number }
+        overallConfidenceBand: { $ref: '#/components/schemas/ConfidenceBand' }
+        photosDeletedAt: { type: string, format: date-time, nullable: true }
+        fitPref: { $ref: '#/components/schemas/FitPreference' }
+        region: { $ref: '#/components/schemas/SizeRegion' }
+        edgeCaseWarnings:
+          type: array
+          items: { type: string }
+        measurements:
+          type: array
+          items: { $ref: '#/components/schemas/MeasurementValue' }
+        recommendations:
+          type: array
+          items: { $ref: '#/components/schemas/GarmentRecommendation' }
+
+    CVAnalyzeRequest:
+      type: object
+      required: [scanId, profileId, sizingBlock]
+      properties:
+        scanId: { type: string, format: uuid }
+        profileId: { type: string, format: uuid }
+        sizingBlock: { $ref: '#/components/schemas/SizingBlock' }
+        heightAnchorCm: { type: number, nullable: true }
+        weightAnchorKg: { type: number, nullable: true }
+        frontObjectKey: { type: string, nullable: true }
+        sideObjectKey: { type: string, nullable: true }
+        frontImageBase64: { type: string, nullable: true }
+        sideImageBase64: { type: string, nullable: true }
+        captureWarnings:
+          type: array
+          items: { $ref: '#/components/schemas/CaptureWarning' }
+
+    CVAnalyzeResponse:
+      type: object
+      required: [scanId, cvModelVersion, scaleSource, overallConfidencePct, overallConfidenceBand, photosDeletedAt, events, measurements]
+      properties:
+        scanId: { type: string, format: uuid }
+        cvModelVersion: { type: string }
+        scaleSource: { type: string, enum: [height_anchor, population_prior] }
+        overallConfidencePct: { type: number }
+        overallConfidenceBand: { $ref: '#/components/schemas/ConfidenceBand' }
+        photosDeletedAt: { type: string, format: date-time }
+        exifStripped: { type: boolean }
+        events:
+          type: array
+          items:
+            type: object
+            properties:
+              eventType: { type: string }
+              progressPct: { type: integer }
+              timestamp: { type: string, format: date-time }
+        measurements:
+          type: array
+          items:
+            type: object
+            properties:
+              key: { $ref: '#/components/schemas/MeasurementKey' }
+              valueCm: { type: number }
+              stdDevCm: { type: number }
+              confidencePct: { type: number }

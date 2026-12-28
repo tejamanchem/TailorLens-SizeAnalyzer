@@ -1,0 +1,17 @@
+{
+  "Rules": [
+    {
+      "ID": "tailorlens-ephemeral-scan-auto-delete",
+      "Status": "Enabled",
+      "Filter": {
+        "Prefix": "scans/"
+      },
+      "Expiration": {
+        "Days": 1
+      },
+      "AbortIncompleteMultipartUpload": {
+        "DaysAfterInitiation": 1
+      }
+    }
+  ]
+}

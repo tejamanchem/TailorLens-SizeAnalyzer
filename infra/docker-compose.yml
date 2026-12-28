@@ -1,0 +1,63 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: tailorlens-postgres
+    environment:
+      POSTGRES_USER: tailorlens
+      POSTGRES_PASSWORD: tailorlens_dev_password
+      POSTGRES_DB: tailorlens
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../packages/db/migrations/001_initial_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ../packages/db/seeds/001_size_charts_seed.sql:/docker-entrypoint-initdb.d/02_seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tailorlens -d tailorlens"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: tailorlens-redis
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    container_name: tailorlens-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: tailorlens_minio
+      MINIO_ROOT_PASSWORD: tailorlens_minio_secret
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - miniodata:/data
+
+  cv-worker:
+    build:
+      context: ../services/cv-worker
+    container_name: tailorlens-cv-worker
+    environment:
+      CV_MODE: mock
+      CV_INTERNAL_API_KEY: dev-internal-hmac-secret
+      CV_MAX_IMAGE_BYTES: "10485760"
+      CV_AUTO_DELETE_OBJECTS: "true"
+    ports:
+      - "8000:8000"
+    depends_on:
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  miniodata:

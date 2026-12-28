@@ -1,0 +1,28 @@
+{
+  "name": "@tailorlens/mobile",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "expo start --dev-client",
+    "ios": "expo run:ios",
+    "android": "expo run:android",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/capture.test.ts"
+  },
+  "dependencies": {
+    "@tailorlens/contracts": "workspace:*",
+    "@tailorlens/sizing-engine": "workspace:*",
+    "expo": "~52.0.0",
+    "expo-camera": "~16.0.0",
+    "expo-secure-store": "~14.0.0",
+    "react": "18.3.1",
+    "react-native": "0.76.0",
+    "react-native-reanimated": "~3.16.0",
+    "react-native-svg": "15.8.0"
+  },
+  "devDependencies": {
+    "@types/react": "~18.3.0",
+    "typescript": "^5.6.3"
+  }
+}

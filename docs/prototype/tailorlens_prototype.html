@@ -1,0 +1,1325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TailorLens — Interactive Mobile Prototype</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    .phone-scroll::-webkit-scrollbar { width: 4px; }
+    .phone-scroll::-webkit-scrollbar-thumb {
+      background: color-mix(in srgb, var(--muted-foreground) 35%, transparent);
+      border-radius: 9999px;
+    }
+    @keyframes scanPulse {
+      0%, 100% { opacity: 0.45; }
+      50% { opacity: 0.95; }
+    }
+    @keyframes scanLine {
+      0% { transform: translateY(0%); opacity: 0; }
+      15% { opacity: 0.85; }
+      85% { opacity: 0.85; }
+      100% { transform: translateY(270px); opacity: 0; }
+    }
+    .scan-line { animation: scanLine 2.4s ease-in-out infinite; }
+    .silhouette-pulse { animation: scanPulse 2.6s ease-in-out infinite; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-4 md:p-6">
+  <div class="max-w-6xl mx-auto space-y-5">
+    <!-- Top Header -->
+    <header class="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[var(--border)]">
+      <div class="flex items-center gap-3">
+        <!-- Minimalist TailorLens App Icon -->
+        <div class="w-11 h-11 rounded-2xl bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center shrink-0">
+          <svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+            <path d="M5 10V6.5C5 5.67 5.67 5 6.5 5H10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M18 5H21.5C22.33 5 23 5.67 23 6.5V10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M23 18V21.5C23 22.33 22.33 23 21.5 23H18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M10 23H6.5C5.67 23 5 22.33 5 21.5V18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            <line x1="9" y1="14" x2="19" y2="14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            <line x1="11.5" y1="11.5" x2="11.5" y2="14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            <line x1="14" y1="10.5" x2="14" y2="14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            <line x1="16.5" y1="11.5" x2="16.5" y2="14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="14" cy="18.2" r="1.4" fill="currentColor"/>
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg font-semibold tracking-tight leading-tight">TailorLens</h1>
+            <span class="px-2 py-0.5 text-xs font-medium rounded-full bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)]">
+              Interactive Prototype
+            </span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+            Click through all 5 core flows inside the phone frame, or jump to any screen from the control rail.
+          </p>
+        </div>
+      </div>
+
+      <!-- Quick Persona Switch -->
+      <div class="flex items-center gap-2 bg-[var(--card)] border border-[var(--border)] rounded-xl p-1">
+        <span class="text-xs text-[var(--muted-foreground)] pl-2 pr-1">Sample Profile:</span>
+        <button id="persona-male" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors">
+          Male (Arjun)
+        </button>
+        <button id="persona-female" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors">
+          Female (Maya)
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Layout: Control Rail + Realistic Phone Preview + Spec Card -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <!-- Left Rail: Flow Navigation -->
+      <aside class="lg:col-span-4 space-y-4">
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-2">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)] px-1 pb-1">
+            Core User Flows
+          </h2>
+          <nav id="screen-nav" class="space-y-1.5" aria-label="Prototype screens"></nav>
+        </div>
+
+        <!-- Contextual Interactive Controls -->
+        <div id="inspector-card" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3"></div>
+
+        <!-- Brand Rationale Mini Card -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-1.5">
+          <div class="text-xs font-semibold text-[var(--foreground)]">Design Direction Notes</div>
+          <p id="screen-spec" class="text-xs text-[var(--muted-foreground)] leading-relaxed"></p>
+        </div>
+      </aside>
+
+      <!-- Center / Right: Phone Mockup -->
+      <main class="lg:col-span-8 flex flex-col items-center justify-center">
+        <div class="w-full max-w-[392px] rounded-[44px] bg-[var(--card)] border-4 border-[var(--border)] p-3 shadow-sm">
+          <!-- Phone Bezel Inner Viewport -->
+          <div class="rounded-[34px] bg-[var(--background)] border border-[var(--border)] overflow-hidden flex flex-col" style="height: 760px;">
+            <!-- iOS/Android style status bar + dynamic island -->
+            <div class="px-6 pt-3 pb-2 flex items-center justify-between text-xs font-medium shrink-0 select-none">
+              <span>9:41</span>
+              <div class="w-24 h-5 rounded-full bg-[var(--foreground)] opacity-90"></div>
+              <div class="flex items-center gap-1.5">
+                <svg width="14" height="10" viewBox="0 0 14 10" fill="currentColor" aria-hidden="true">
+                  <rect x="0" y="6" width="2.4" height="4" rx="0.6"/>
+                  <rect x="3.8" y="4" width="2.4" height="6" rx="0.6"/>
+                  <rect x="7.6" y="2" width="2.4" height="8" rx="0.6"/>
+                  <rect x="11.4" y="0" width="2.4" height="10" rx="0.6"/>
+                </svg>
+                <div class="w-5 h-2.5 rounded-sm border border-current p-[1px] flex items-center">
+                  <div class="w-full h-full bg-current rounded-[1px]"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Dynamic Screen Body -->
+            <div id="phone-body" class="flex-1 overflow-y-auto phone-scroll px-4 pb-4"></div>
+
+            <!-- Bottom Tab Bar (visible on Results & Profiles) -->
+            <div id="phone-tabbar" class="shrink-0 border-t border-[var(--border)] bg-[var(--card)] px-4 py-2 hidden">
+              <div class="grid grid-cols-3 gap-1">
+                <button data-tab="capture" type="button" class="tab-btn flex flex-col items-center gap-0.5 py-1 rounded-xl text-xs">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                    <circle cx="12" cy="13" r="4"/>
+                  </svg>
+                  <span>Scan</span>
+                </button>
+                <button data-tab="results" type="button" class="tab-btn flex flex-col items-center gap-0.5 py-1 rounded-xl text-xs">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+                    <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+                    <line x1="12" y1="22.08" x2="12" y2="12"/>
+                  </svg>
+                  <span>My Fit</span>
+                </button>
+                <button data-tab="profiles" type="button" class="tab-btn flex flex-col items-center gap-0.5 py-1 rounded-xl text-xs">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                    <circle cx="9" cy="7" r="4"/>
+                    <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+                    <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+                  </svg>
+                  <span>History</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="text-xs text-[var(--muted-foreground)] mt-3 text-center">
+          390 × 760 interactive mobile frame · All sizing deltas and conversions run live in-browser
+        </p>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    // ---------- Data Models & Deterministic Sizing Helpers ----------
+    const CM_PER_IN = 2.54;
+
+    const PROFILES = {
+      male: {
+        id: 'male',
+        name: 'Arjun',
+        label: 'Arjun (Self)',
+        gender: 'male',
+        lastScan: '2 days ago',
+        heightCm: 178,
+        weightKg: 76,
+        collarDefaultIn: 15.5,
+        metricsCm: {
+          height:    { val: 178.0, err: 0.5, label: 'Height' },
+          shoulder:  { val: 45.2,  err: 0.8, label: 'Shoulder Width' },
+          chest:     { val: 103.1, err: 1.4, label: 'Chest' },
+          waist:     { val: 85.4,  err: 1.3, label: 'Waist' },
+          hip:       { val: 98.8,  err: 1.2, label: 'Hip' },
+          sleeve:    { val: 62.6,  err: 0.9, label: 'Sleeve' },
+          inseam:    { val: 79.5,  err: 1.0, label: 'Inseam' },
+          outseam:   { val: 104.2, err: 1.1, label: 'Outseam' },
+          thigh:     { val: 57.6,  err: 0.9, label: 'Thigh' },
+          neck:      { val: 39.4,  err: 0.5, label: 'Neck / Collar' }
+        },
+        history: {
+          labels: ['Jul', 'Sep', 'Nov', 'Dec'],
+          waist: [87.1, 86.4, 85.8, 85.4],
+          chest: [101.8, 102.3, 102.9, 103.1],
+          hip:   [99.6, 99.3, 99.0, 98.8],
+          thigh: [56.8, 57.0, 57.4, 57.6]
+        }
+      },
+      female: {
+        id: 'female',
+        name: 'Maya',
+        label: 'Maya (Partner)',
+        gender: 'female',
+        lastScan: '6 days ago',
+        heightCm: 165,
+        weightKg: 60,
+        collarDefaultIn: 14.0,
+        metricsCm: {
+          height:    { val: 165.0, err: 0.5, label: 'Height' },
+          shoulder:  { val: 38.6,  err: 0.7, label: 'Shoulder Width' },
+          chest:     { val: 91.2,  err: 1.3, label: 'Bust' },
+          waist:     { val: 71.8,  err: 1.2, label: 'Waist' },
+          hip:       { val: 96.4,  err: 1.2, label: 'Hip' },
+          sleeve:    { val: 57.4,  err: 0.8, label: 'Sleeve' },
+          inseam:    { val: 75.2,  err: 0.9, label: 'Inseam' },
+          outseam:   { val: 99.1,  err: 1.0, label: 'Outseam' },
+          thigh:     { val: 54.0,  err: 0.8, label: 'Thigh' },
+          neck:      { val: 35.5,  err: 0.5, label: 'Neck / Collar' }
+        },
+        history: {
+          labels: ['Jul', 'Sep', 'Nov', 'Dec'],
+          waist: [73.0, 72.6, 72.1, 71.8],
+          chest: [90.8, 91.0, 91.1, 91.2],
+          hip:   [96.9, 96.6, 96.5, 96.4],
+          thigh: [54.4, 54.2, 54.1, 54.0]
+        }
+      }
+    };
+
+    const SCREENS = [
+      {
+        id: 'onboarding',
+        num: '1',
+        title: 'Onboarding & Consent',
+        sub: 'Profile, height anchor & biometric opt-in',
+        spec: 'Height input is optional but clearly labeled with its accuracy impact. Capture stays gated behind explicit biometric consent with plain-language zero-retention terms.'
+      },
+      {
+        id: 'capture',
+        num: '2',
+        title: 'Guided Camera Capture',
+        sub: 'Front + Side silhouettes & pre-checks',
+        spec: 'State machine runs Front (A-pose) -> Side -> Review. On-device frame processors verify lighting, blur, framing, and baggy clothing before enabling the shutter.'
+      },
+      {
+        id: 'processing',
+        num: '3',
+        title: 'Live Processing Pipeline',
+        sub: 'Async events & instant photo deletion',
+        spec: 'Mirrors the real backend event stream via SSE: photo.uploaded -> pose.extracted -> mesh.fitted -> sizing.computed, confirming object deletion immediately after fitting.'
+      },
+      {
+        id: 'results',
+        num: '4',
+        title: 'Results Dashboard',
+        sub: 'Dual units, fit toggle, ease & collar override',
+        spec: 'Runs sizing-engine logic locally so toggling Slim / Regular / Relaxed, changing region (IN/US/UK/EU), or overriding collar size updates recommendations instantaneously.'
+      },
+      {
+        id: 'profiles',
+        num: '5',
+        title: 'Profiles & History',
+        sub: 'Family profiles & measurement drift chart',
+        spec: 'Saves structured metric records only (zero imagery) for self and family members. Drift chart visualizes body changes over time across key circumferences.'
+      }
+    ];
+
+    // ---------- Mutable App State ----------
+    const state = {
+      screen: 'onboarding',
+      persona: 'male',
+      unitPref: 'in',           // 'in' | 'cm' | 'both'
+      useHeightAnchor: true,
+      heightCmInput: 178,
+      weightKgInput: 76,
+      consentChecked: true,
+
+      // Camera capture state
+      captureStep: 'front',     // 'front' | 'side' | 'review'
+      capturedFront: false,
+      capturedSide: false,
+      simDimLight: false,
+      simBlurry: false,
+      simBadFraming: false,
+      simBaggy: false,
+
+      // Processing state
+      processStep: 0,           // 0..4
+      processTimer: null,
+
+      // Results state
+      fitPref: 'regular',       // 'slim' | 'regular' | 'relaxed'
+      region: 'IN',             // 'IN' | 'US' | 'UK' | 'EU'
+      resultTab: 'tops',        // 'tops' | 'bottoms' | 'collar'
+      collarOverrideIn: null,   // null = use CV estimate
+
+      // History chart state
+      driftMetric: 'waist'
+    };
+
+    const cmToIn = (cm) => cm / CM_PER_IN;
+    const fmtIn = (cm) => cmToIn(cm).toFixed(1) + '"';
+    const fmtCm = (cm) => cm.toFixed(1) + ' cm';
+    const fmtDual = (cm) => state.unitPref === 'cm'
+      ? { primary: fmtCm(cm), secondary: fmtIn(cm) }
+      : { primary: fmtIn(cm), secondary: fmtCm(cm) };
+
+    function regionSizeLabel(alpha, chestIn, gender, region) {
+      const idx = ['XS', 'S', 'M', 'L', 'XL', 'XXL'].indexOf(alpha);
+      if (region === 'IN' || region === 'US' || region === 'UK') {
+        if (gender === 'male') {
+          const chestMap = [34, 36, 38, 40, 42, 44];
+          return `${region} ${chestMap[Math.max(0, Math.min(5, idx))]}`;
+        } else {
+          const numMap = region === 'US' ? [2, 4, 6, 8, 10, 12] : [6, 8, 10, 12, 14, 16];
+          return `${region} ${numMap[Math.max(0, Math.min(5, idx))]}`;
+        }
+      }
+      // EU
+      const euMap = gender === 'male' ? [44, 46, 48, 50, 52, 54] : [34, 36, 38, 40, 42, 44];
+      return `EU ${euMap[Math.max(0, Math.min(5, idx))]}`;
+    }
+
+    function computeAlphaFromChest(effectiveCm, gender) {
+      const thresholds = gender === 'male'
+        ? [ { s: 'XS', max: 91 }, { s: 'S', max: 96 }, { s: 'M', max: 101 }, { s: 'L', max: 107 }, { s: 'XL', max: 113 }, { s: 'XXL', max: 999 } ]
+        : [ { s: 'XS', max: 83 }, { s: 'S', max: 88 }, { s: 'M', max: 93 }, { s: 'L', max: 99 }, { s: 'XL', max: 105 }, { s: 'XXL', max: 999 } ];
+      for (let i = 0; i < thresholds.length; i++) {
+        if (effectiveCm <= thresholds[i].max) {
+          const distToUpper = thresholds[i].max - effectiveCm;
+          const next = i < thresholds.length - 1 ? thresholds[i + 1].s : null;
+          return { size: thresholds[i].s, between: next && distToUpper <= 1.8 ? next : null };
+        }
+      }
+      return { size: 'XXL', between: null };
+    }
+
+    function computeBottoms(profile, fitPref) {
+      const shiftCm = fitPref === 'slim' ? -1.5 : fitPref === 'relaxed' ? 2.8 : 0;
+      const waistInRaw = Math.round(cmToIn(profile.metricsCm.waist.val + shiftCm * 0.4));
+      const inseamIn = Math.round(cmToIn(profile.metricsCm.inseam.val));
+      const hipAlpha = computeAlphaFromChest(profile.metricsCm.hip.val + shiftCm + (profile.gender === 'male' ? 4 : -2), profile.gender);
+      const trackEase = fitPref === 'slim' ? '+0.8" hip ease' : fitPref === 'relaxed' ? '+2.6" hip ease' : '+1.6" hip ease';
+      const joggerEase = fitPref === 'slim' ? 'Tapered cuff, 4-way stretch' : fitPref === 'relaxed' ? 'Loose thigh, elastic drawcord' : 'Mid-tapered, +1.5" stretch';
+      const shortsInseam = profile.gender === 'male' ? (fitPref === 'slim' ? '7"' : fitPref === 'relaxed' ? '9"' : '8"') : (fitPref === 'slim' ? '4"' : '5"');
+      return [
+        {
+          name: 'Jeans / Trousers',
+          badge: `${waistInRaw} × ${inseamIn}`,
+          sub: `${state.region} numeric · Rigid/low-stretch denim`,
+          note: fitPref === 'slim' ? 'True waist, close seat' : fitPref === 'relaxed' ? 'Extra thigh room' : 'Standard straight block',
+          between: null
+        },
+        {
+          name: 'Track Pants',
+          badge: hipAlpha.size,
+          sub: `${regionSizeLabel(hipAlpha.size, cmToIn(profile.metricsCm.hip.val), profile.gender, state.region)} · Elastic waist`,
+          note: trackEase,
+          between: hipAlpha.between
+        },
+        {
+          name: 'Joggers',
+          badge: hipAlpha.size,
+          sub: `${regionSizeLabel(hipAlpha.size, cmToIn(profile.metricsCm.hip.val), profile.gender, state.region)} · Knit fleece`,
+          note: joggerEase,
+          between: null
+        },
+        {
+          name: 'Shorts',
+          badge: `${hipAlpha.size} (${shortsInseam})`,
+          sub: `Recommended ${shortsInseam} outseam/inseam`,
+          note: fitPref === 'relaxed' ? 'Relaxed hem opening' : 'Balanced stride comfort',
+          between: null
+        }
+      ];
+    }
+
+    function computeTops(profile, fitPref) {
+      const shiftCm = fitPref === 'slim' ? -2.2 : fitPref === 'relaxed' ? 3.2 : 0;
+      const chest = profile.metricsCm.chest.val;
+      const specs = [
+        { name: 'T-Shirt', ease: 0.0, note: 'Jersey knit · Natural drape' },
+        { name: 'Polo Shirt', ease: 0.8, note: 'Piqué cotton · Minimal shrink' },
+        { name: 'Formal Shirt', ease: 2.2, note: 'Woven non-stretch · Chest ease' },
+        { name: 'Hoodie', ease: 3.4, note: 'Heavy fleece · Layering room' }
+      ];
+      return specs.map(sp => {
+        const res = computeAlphaFromChest(chest + shiftCm + sp.ease, profile.gender);
+        const totalEaseIn = ((sp.ease + (fitPref === 'relaxed' ? 3.2 : fitPref === 'slim' ? -1.0 : 1.2)) / CM_PER_IN).toFixed(1);
+        return {
+          name: sp.name,
+          badge: res.size,
+          sub: `${regionSizeLabel(res.size, cmToIn(chest), profile.gender, state.region)} · ${sp.note}`,
+          note: `+${Math.max(0.4, Number(totalEaseIn)).toFixed(1)}" ease`,
+          between: res.between
+        };
+      });
+    }
+
+    function activeCollarIn(profile) {
+      return state.collarOverrideIn !== null ? state.collarOverrideIn : cmToIn(profile.metricsCm.neck.val);
+    }
+
+    function collarBand(collarIn) {
+      const roundedHalf = Math.round(collarIn * 2) / 2;
+      const collarCm = roundedHalf * CM_PER_IN;
+      let alpha = 'M';
+      if (roundedHalf <= 14.5) alpha = 'S';
+      else if (roundedHalf <= 15.5) alpha = 'M';
+      else if (roundedHalf <= 16.5) alpha = 'L';
+      else if (roundedHalf <= 17.5) alpha = 'XL';
+      else alpha = 'XXL';
+      return { roundedHalf, collarCm, alpha };
+    }
+
+    function stopProcessingTimer() {
+      if (state.processTimer) {
+        clearInterval(state.processTimer);
+        state.processTimer = null;
+      }
+    }
+
+    function startProcessingSimulation() {
+      stopProcessingTimer();
+      state.processStep = 0;
+      renderPhoneBody();
+      renderInspector();
+      state.processTimer = setInterval(() => {
+        if (state.screen !== 'processing') {
+          stopProcessingTimer();
+          return;
+        }
+        state.processStep += 1;
+        renderPhoneBody();
+        if (state.processStep >= 4) {
+          stopProcessingTimer();
+        }
+      }, 1150);
+    }
+
+    function navigate(screenId) {
+      stopProcessingTimer();
+      state.screen = screenId;
+      if (screenId === 'processing') {
+        startProcessingSimulation();
+      }
+      renderAll();
+    }
+
+    function switchPersona(personaId) {
+      state.persona = personaId;
+      const p = PROFILES[personaId];
+      state.heightCmInput = p.heightCm;
+      state.weightKgInput = p.weightKg;
+      state.collarOverrideIn = null;
+      renderAll();
+    }
+
+    // ---------- Rendering Helpers ----------
+    function renderPersonaButtons() {
+      ['male', 'female'].forEach(id => {
+        const btn = document.getElementById('persona-' + id);
+        const active = state.persona === id;
+        btn.className = 'px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ' + (
+          active
+            ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
+            : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+        );
+      });
+    }
+
+    function renderLeftNav() {
+      const nav = document.getElementById('screen-nav');
+      nav.innerHTML = SCREENS.map(s => {
+        const active = state.screen === s.id;
+        return `
+          <button type="button" data-screen="${s.id}" class="w-full text-left px-3 py-2.5 rounded-xl border transition-colors flex items-start gap-3 ${
+            active
+              ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+              : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--secondary)]'
+          }">
+            <span class="w-6 h-6 rounded-lg text-xs font-semibold flex items-center justify-center shrink-0 ${
+              active ? 'bg-[var(--primary-foreground)] text-[var(--primary)]' : 'bg-[var(--secondary)] text-[var(--secondary-foreground)]'
+            }">${s.num}</span>
+            <span class="min-w-0">
+              <span class="block text-xs font-semibold leading-tight">${s.title}</span>
+              <span class="block text-xs mt-0.5 ${active ? 'opacity-85' : 'text-[var(--muted-foreground)]'}">${s.sub}</span>
+            </span>
+          </button>
+        `;
+      }).join('');
+      nav.querySelectorAll('button').forEach(btn => {
+        btn.addEventListener('click', () => navigate(btn.dataset.screen));
+      });
+      const current = SCREENS.find(s => s.id === state.screen);
+      document.getElementById('screen-spec').textContent = current.spec;
+    }
+
+    function renderInspector() {
+      const card = document.getElementById('inspector-card');
+      if (state.screen === 'capture') {
+        card.innerHTML = `
+          <div class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
+            Simulate On-Device Checks
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)]">Toggle capture conditions to preview how TailorLens guards image quality before upload.</p>
+          <div class="space-y-2 pt-1">
+            ${toggleRow('sim-dim', 'Low Lighting Warning', state.simDimLight)}
+            ${toggleRow('sim-blur', 'Motion Blur Detected', state.simBlurry)}
+            ${toggleRow('sim-frame', 'Partial Body Framing', state.simBadFraming)}
+            ${toggleRow('sim-baggy', 'Baggy Clothing Hint', state.simBaggy)}
+          </div>
+          <div class="pt-2 border-t border-[var(--border)] flex gap-2">
+            <button id="insp-reset-cap" type="button" class="flex-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)]">
+              Reset Capture
+            </button>
+          </div>
+        `;
+        card.querySelector('#sim-dim').addEventListener('change', e => { state.simDimLight = e.target.checked; renderPhoneBody(); });
+        card.querySelector('#sim-blur').addEventListener('change', e => { state.simBlurry = e.target.checked; renderPhoneBody(); });
+        card.querySelector('#sim-frame').addEventListener('change', e => { state.simBadFraming = e.target.checked; renderPhoneBody(); });
+        card.querySelector('#sim-baggy').addEventListener('change', e => { state.simBaggy = e.target.checked; renderPhoneBody(); });
+        card.querySelector('#insp-reset-cap').addEventListener('click', () => {
+          state.captureStep = 'front';
+          state.capturedFront = false;
+          state.capturedSide = false;
+          state.simDimLight = state.simBlurry = state.simBadFraming = state.simBaggy = false;
+          renderInspector();
+          renderPhoneBody();
+        });
+      } else if (state.screen === 'processing') {
+        card.innerHTML = `
+          <div class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
+            Pipeline Controls
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)]">Watches the simulated Redis/BullMQ worker emit all 4 stages in real time.</p>
+          <div class="flex gap-2 pt-1">
+            <button id="insp-replay" type="button" class="flex-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)]">
+              Replay Pipeline
+            </button>
+            <button id="insp-skip" type="button" class="flex-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)]">
+              Open Results
+            </button>
+          </div>
+        `;
+        card.querySelector('#insp-replay').addEventListener('click', startProcessingSimulation);
+        card.querySelector('#insp-skip').addEventListener('click', () => navigate('results'));
+      } else if (state.screen === 'results') {
+        card.innerHTML = `
+          <div class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
+            Live Engine State
+          </div>
+          <div class="text-xs text-[var(--muted-foreground)] space-y-1.5">
+            <div class="flex justify-between"><span>Active Profile</span><span class="font-medium text-[var(--foreground)]">${PROFILES[state.persona].label}</span></div>
+            <div class="flex justify-between"><span>Scale Anchor</span><span class="font-medium text-[var(--foreground)]">${state.useHeightAnchor ? 'Height (' + state.heightCmInput + ' cm)' : 'None (Prior)'}</span></div>
+            <div class="flex justify-between"><span>Fit Preference</span><span class="font-medium text-[var(--foreground)] capitalize">${state.fitPref}</span></div>
+            <div class="flex justify-between"><span>Region Chart</span><span class="font-medium text-[var(--foreground)]">${state.region}</span></div>
+            <div class="flex justify-between"><span>Collar Source</span><span class="font-medium text-[var(--foreground)]">${state.collarOverrideIn !== null ? 'Manual Override' : 'CV Estimate'}</span></div>
+          </div>
+        `;
+      } else if (state.screen === 'onboarding') {
+        card.innerHTML = `
+          <div class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
+            Confidence Impact Preview
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)]">Try unchecking the height anchor inside the phone to see how TailorLens reflects scale certainty on the Results screen.</p>
+          <div class="px-3 py-2 rounded-xl bg-[var(--background)] border border-[var(--border)] flex items-center justify-between text-xs">
+            <span class="text-[var(--muted-foreground)]">Estimated Confidence</span>
+            <span class="font-semibold ${state.useHeightAnchor ? 'text-[var(--success)]' : 'text-[var(--warning)]'}">
+              ${state.useHeightAnchor ? 'High (92%)' : 'Medium (74%)'}
+            </span>
+          </div>
+        `;
+      } else {
+        card.innerHTML = `
+          <div class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
+            Storage Snapshot
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)]">History stores only structured measurements, confidence intervals, and sizing overrides — zero raw or masked body photos.</p>
+          <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-[var(--background)] border border-[var(--border)] text-xs">
+            <span class="text-[var(--muted-foreground)]">Photos Retained</span>
+            <span class="font-semibold text-[var(--success)]">0 files</span>
+          </div>
+        `;
+      }
+    }
+
+    function toggleRow(id, label, checked) {
+      return `
+        <label for="${id}" class="flex items-center justify-between gap-2 text-xs cursor-pointer px-2.5 py-2 rounded-xl bg-[var(--background)] border border-[var(--border)]">
+          <span>${label}</span>
+          <input id="${id}" type="checkbox" ${checked ? 'checked' : ''} class="accent-[var(--primary)] w-4 h-4" />
+        </label>
+      `;
+    }
+
+    function renderTabBar() {
+      const tabBar = document.getElementById('phone-tabbar');
+      const show = state.screen === 'results' || state.screen === 'profiles';
+      tabBar.classList.toggle('hidden', !show);
+      if (show) {
+        tabBar.querySelectorAll('.tab-btn').forEach(btn => {
+          const active = btn.dataset.tab === state.screen;
+          btn.className = 'tab-btn flex flex-col items-center gap-0.5 py-1 rounded-xl text-xs transition-colors ' + (
+            active
+              ? 'text-[var(--primary)] font-semibold bg-[var(--secondary)]'
+              : 'text-[var(--muted-foreground)]'
+          );
+          btn.onclick = () => navigate(btn.dataset.tab);
+        });
+      }
+    }
+
+    // ---------- Screen 1: Onboarding ----------
+    function screenOnboarding() {
+      const p = PROFILES[state.persona];
+      return `
+        <div class="space-y-4 pt-1">
+          <div class="space-y-1">
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--secondary)] text-[var(--secondary-foreground)] text-xs font-medium">
+              <span class="w-1.5 h-1.5 rounded-full bg-[var(--success)]"></span>
+              Privacy-first body sizing
+            </span>
+            <h2 class="text-xl font-bold tracking-tight pt-1">Welcome to TailorLens</h2>
+            <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+              Two guided photos. Exact measurements in inches &amp; cm, plus category-specific sizes across shirts, jeans, joggers &amp; shorts.
+            </p>
+          </div>
+
+          <!-- Profile Block -->
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 space-y-2.5">
+            <div class="text-xs font-semibold">Sizing Block</div>
+            <div class="grid grid-cols-2 gap-2">
+              <button data-ob-gender="male" type="button" class="py-2 rounded-xl text-xs font-medium border transition-colors ${
+                state.persona === 'male'
+                  ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+                  : 'bg-[var(--background)] border-[var(--border)] text-[var(--foreground)]'
+              }">Male Block</button>
+              <button data-ob-gender="female" type="button" class="py-2 rounded-xl text-xs font-medium border transition-colors ${
+                state.persona === 'female'
+                  ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+                  : 'bg-[var(--background)] border-[var(--border)] text-[var(--foreground)]'
+              }">Female Block</button>
+            </div>
+
+            <div class="pt-1 flex items-center justify-between">
+              <span class="text-xs font-semibold">Preferred Display Unit</span>
+              <div class="flex rounded-lg border border-[var(--border)] p-0.5 bg-[var(--background)]">
+                <button data-ob-unit="in" type="button" class="px-2.5 py-1 rounded-md text-xs font-medium ${state.unitPref === 'in' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)]'}">Inches</button>
+                <button data-ob-unit="cm" type="button" class="px-2.5 py-1 rounded-md text-xs font-medium ${state.unitPref === 'cm' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)]'}">CM</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Optional Height/Weight Anchor -->
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 space-y-2.5">
+            <label class="flex items-center justify-between cursor-pointer">
+              <div>
+                <div class="text-xs font-semibold">Height Anchor (Optional)</div>
+                <div class="text-xs text-[var(--muted-foreground)]">Improves scale accuracy by ~18%</div>
+              </div>
+              <input id="ob-anchor-toggle" type="checkbox" ${state.useHeightAnchor ? 'checked' : ''} class="accent-[var(--primary)] w-4 h-4" />
+            </label>
+            <div class="grid grid-cols-2 gap-2 ${state.useHeightAnchor ? '' : 'opacity-45 pointer-events-none'}">
+              <div class="bg-[var(--background)] border border-[var(--border)] rounded-xl px-3 py-2">
+                <div class="text-xs text-[var(--muted-foreground)]">Height</div>
+                <div class="text-sm font-semibold tabular-nums mt-0.5">${state.unitPref === 'cm' ? state.heightCmInput + ' cm' : Math.floor(cmToIn(state.heightCmInput)/12) + "'" + Math.round(cmToIn(state.heightCmInput)%12) + '"'}</div>
+              </div>
+              <div class="bg-[var(--background)] border border-[var(--border)] rounded-xl px-3 py-2">
+                <div class="text-xs text-[var(--muted-foreground)]">Weight (opt.)</div>
+                <div class="text-sm font-semibold tabular-nums mt-0.5">${state.weightKgInput} kg</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Biometric Consent -->
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 space-y-2">
+            <div class="flex items-center gap-2 text-xs font-semibold">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                <path d="m9 12 2 2 4-4"/>
+              </svg>
+              Biometric Photo Consent
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+              Your Front &amp; Side photos have EXIF metadata stripped on-device, upload over encrypted links, and are <strong class="text-[var(--foreground)]">permanently deleted right after analysis</strong>. Only numeric measurements are saved.
+            </p>
+            <label class="flex items-start gap-2.5 pt-1 cursor-pointer text-xs">
+              <input id="ob-consent" type="checkbox" ${state.consentChecked ? 'checked' : ''} class="accent-[var(--primary)] w-4 h-4 mt-0.5 shrink-0" />
+              <span>I consent to temporary biometric body-landmark processing for ${p.name}'s profile.</span>
+            </label>
+          </div>
+
+          <button id="ob-continue" type="button" ${state.consentChecked ? '' : 'disabled'} class="w-full py-3 rounded-2xl text-sm font-semibold transition-opacity ${
+            state.consentChecked
+              ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
+              : 'bg-[var(--secondary)] text-[var(--muted-foreground)] opacity-60 cursor-not-allowed'
+          }">
+            Continue to Guided Capture
+          </button>
+        </div>
+      `;
+    }
+
+    // ---------- Screen 2: Guided Camera Capture ----------
+    function silhouetteSVG(step) {
+      if (step === 'front') {
+        return `
+          <svg viewBox="0 0 180 280" class="w-44 h-64 silhouette-pulse" fill="none" stroke="currentColor" stroke-width="2.5" stroke-dasharray="6 5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="90" cy="34" r="19"/>
+            <path d="M81 52 L81 62 L52 72 L24 128 L34 134 L60 92 L62 150 L58 262 L76 262 L90 176 L104 262 L122 262 L118 150 L120 92 L146 134 L156 128 L128 72 L99 62 L99 52"/>
+          </svg>
+        `;
+      }
+      return `
+        <svg viewBox="0 0 180 280" class="w-44 h-64 silhouette-pulse" fill="none" stroke="currentColor" stroke-width="2.5" stroke-dasharray="6 5" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="92" cy="34" r="18"/>
+          <path d="M86 52 L84 65 Q72 95 76 130 Q78 156 80 190 L78 262 L102 262 L100 188 Q109 156 108 128 Q112 96 100 66 L98 52"/>
+          <path d="M90 76 L92 146" stroke-dasharray="3 4"/>
+        </svg>
+      `;
+    }
+
+    function screenCapture() {
+      const hasBlocker = state.simDimLight || state.simBlurry || state.simBadFraming;
+      if (state.captureStep === 'review') {
+        return `
+          <div class="space-y-4 pt-2">
+            <div class="flex items-center justify-between">
+              <button id="cap-back-side" type="button" class="text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]">← Retake</button>
+              <span class="text-xs font-semibold">Review Captures</span>
+              <span class="text-xs text-[var(--success)] font-medium">EXIF Clean</span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              ${reviewThumb('Front (A-Pose)', 'front')}
+              ${reviewThumb('Side (Profile)', 'side')}
+            </div>
+
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 space-y-2 text-xs">
+              <div class="font-semibold flex items-center justify-between">
+                <span>On-Device Quality Summary</span>
+                <span class="text-[var(--success)]">Passed</span>
+              </div>
+              <div class="flex justify-between text-[var(--muted-foreground)]"><span>Lighting &amp; Exposure</span><span class="text-[var(--foreground)]">Even</span></div>
+              <div class="flex justify-between text-[var(--muted-foreground)]"><span>Focus / Sharpness</span><span class="text-[var(--foreground)]">Crisp</span></div>
+              <div class="flex justify-between text-[var(--muted-foreground)]"><span>Full-Body Framing</span><span class="text-[var(--foreground)]">Head-to-toe</span></div>
+              <div class="flex justify-between text-[var(--muted-foreground)]"><span>GPS &amp; Camera EXIF</span><span class="text-[var(--success)]">Stripped</span></div>
+            </div>
+
+            ${state.simBaggy ? `
+              <div class="rounded-xl border border-[var(--warning)] bg-[var(--card)] p-3 text-xs flex gap-2.5">
+                <span class="text-[var(--warning)] font-bold">!</span>
+                <span>Loose clothing detected — chest/waist confidence bands will be slightly wider.</span>
+              </div>
+            ` : ''}
+
+            <button id="cap-analyze" type="button" class="w-full py-3 rounded-2xl text-sm font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]">
+              Upload Securely &amp; Analyze
+            </button>
+            <p class="text-xs text-center text-[var(--muted-foreground)]">
+              Auto-deleted immediately after 3D body fitting completes
+            </p>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="space-y-3 pt-1 flex flex-col h-full">
+          <!-- Step Indicator -->
+          <div class="flex items-center justify-between gap-2">
+            <button id="cap-to-ob" type="button" class="text-xs text-[var(--muted-foreground)]">← Back</button>
+            <div class="flex items-center gap-1.5">
+              <button data-cap-step="front" type="button" class="px-2.5 py-1 rounded-full text-xs font-medium ${state.captureStep === 'front' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'bg-[var(--secondary)] text-[var(--secondary-foreground)]'}">1. Front</button>
+              <button data-cap-step="side" type="button" class="px-2.5 py-1 rounded-full text-xs font-medium ${state.captureStep === 'side' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'bg-[var(--secondary)] text-[var(--secondary-foreground)]'}">2. Side</button>
+            </div>
+            <span class="text-xs text-[var(--muted-foreground)] tabular-nums">${state.captureStep === 'front' ? '1/2' : '2/2'}</span>
+          </div>
+
+          <!-- Simulated Camera Viewfinder -->
+          <div class="relative flex-1 min-h-[390px] rounded-3xl overflow-hidden border border-[var(--border)] bg-[var(--card)] flex flex-col items-center justify-between p-3">
+            <!-- Corner Brackets -->
+            <div class="w-full flex justify-between text-[var(--muted-foreground)] opacity-60 pointer-events-none">
+              <div class="w-6 h-6 border-t-2 border-l-2 border-current rounded-tl-lg"></div>
+              <div class="text-xs font-medium px-2 py-0.5 rounded-full bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
+                ${state.captureStep === 'front' ? 'Face camera · A-pose' : 'Turn 90° · Arms relaxed'}
+              </div>
+              <div class="w-6 h-6 border-t-2 border-r-2 border-current rounded-tr-lg"></div>
+            </div>
+
+            <!-- Silhouette & Scanning Line -->
+            <div class="relative flex items-center justify-center flex-1 w-full">
+              <div class="absolute inset-x-10 top-6 h-0.5 bg-[var(--primary)] opacity-70 scan-line rounded-full"></div>
+              <div class="${hasBlocker ? 'text-[var(--warning)]' : 'text-[var(--success)]'}">
+                ${silhouetteSVG(state.captureStep)}
+              </div>
+            </div>
+
+            <!-- Warning Banners -->
+            <div class="w-full space-y-1.5">
+              ${state.simBaggy ? `
+                <div class="px-3 py-2 rounded-xl bg-[var(--background)] border border-[var(--warning)] text-xs flex items-center gap-2">
+                  <span class="font-bold text-[var(--warning)]">!</span>
+                  <span>Baggy clothing detected — fitted tee/leggings improve accuracy.</span>
+                </div>
+              ` : ''}
+              ${hasBlocker ? `
+                <div class="px-3 py-2 rounded-xl bg-[var(--background)] border border-[var(--error)] text-xs flex items-center gap-2">
+                  <span class="font-bold text-[var(--error)]">×</span>
+                  <span>${state.simBadFraming ? 'Step back so head and feet stay inside frame.' : state.simDimLight ? 'Lighting is too dim — face a bright window.' : 'Hold phone steady on a flat surface.'}</span>
+                </div>
+              ` : ''}
+              <!-- Live Pre-check Chips -->
+              <div class="grid grid-cols-3 gap-1.5">
+                ${preCheckChip('Light', !state.simDimLight)}
+                ${preCheckChip('Focus', !state.simBlurry)}
+                ${preCheckChip('Frame', !state.simBadFraming)}
+              </div>
+            </div>
+          </div>
+
+          <!-- Shutter Row -->
+          <div class="flex items-center justify-around pt-1 pb-2">
+            <button id="cap-pose-tip" type="button" class="text-xs text-[var(--muted-foreground)] px-2 py-1">Pose tips</button>
+            <button id="cap-shutter" type="button" ${hasBlocker ? 'disabled' : ''} class="w-16 h-16 rounded-full border-4 border-[var(--border)] p-1 flex items-center justify-center transition-transform active:scale-95 ${hasBlocker ? 'opacity-40 cursor-not-allowed' : ''}" aria-label="Capture photo">
+              <span class="w-full h-full rounded-full ${hasBlocker ? 'bg-[var(--muted-foreground)]' : 'bg-[var(--primary)]'}"></span>
+            </button>
+            <button id="cap-skip-review" type="button" class="text-xs font-medium text-[var(--link)] px-2 py-1">Demo →</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function reviewThumb(label, step) {
+      return `
+        <div class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-2.5 flex flex-col items-center gap-2">
+          <div class="w-full h-44 rounded-xl bg-[var(--background)] border border-[var(--border)] flex items-center justify-center text-[var(--primary)]">
+            <div class="scale-[0.6] origin-center">${silhouetteSVG(step)}</div>
+          </div>
+          <div class="flex items-center justify-between w-full text-xs">
+            <span class="font-medium">${label}</span>
+            <span class="text-[var(--success)] font-semibold">OK</span>
+          </div>
+        </div>
+      `;
+    }
+
+    function preCheckChip(label, ok) {
+      return `
+        <div class="px-2 py-1.5 rounded-lg bg-[var(--background)] border ${ok ? 'border-[var(--border)]' : 'border-[var(--error)]'} text-xs flex items-center justify-center gap-1.5 font-medium">
+          <span class="w-2 h-2 rounded-full ${ok ? 'bg-[var(--success)]' : 'bg-[var(--error)]'}"></span>
+          <span>${label}</span>
+        </div>
+      `;
+    }
+
+    // ---------- Screen 3: Processing Pipeline ----------
+    function screenProcessing() {
+      const steps = [
+        { evt: 'photo.uploaded', title: 'Encrypted upload verified', desc: 'Direct pre-signed PUT · EXIF verified clean' },
+        { evt: 'pose.extracted', title: '2D pose & body mask extracted', desc: 'Landmarks & silhouette contours locked' },
+        { evt: 'mesh.fitted', title: '3D body fitted & photos deleted', desc: state.useHeightAnchor ? 'Height-anchored scale applied · Raw images purged' : 'Prior-based scale applied · Raw images purged' },
+        { evt: 'sizing.computed', title: 'Cross-category sizes mapped', desc: 'Ease deltas, IN/US/UK/EU charts & confidence bands ready' }
+      ];
+      const pct = Math.min(100, state.processStep * 25);
+      const done = state.processStep >= 4;
+
+      return `
+        <div class="space-y-5 pt-4">
+          <div class="text-center space-y-2">
+            <div class="mx-auto w-14 h-14 rounded-2xl bg-[var(--card)] border border-[var(--border)] flex items-center justify-center text-sm font-bold tabular-nums text-[var(--primary)]">
+              ${pct}%
+            </div>
+            <h2 class="text-lg font-bold tracking-tight">${done ? 'Fit profile ready!' : 'Analyzing measurements...'}</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">
+              ${done ? 'Raw photos have been permanently deleted.' : 'Live event stream from CV & Sizing workers'}
+            </p>
+          </div>
+
+          <!-- Progress bar -->
+          <div class="w-full h-2 rounded-full bg-[var(--secondary)] overflow-hidden">
+            <div class="h-full bg-[var(--primary)] transition-all duration-500 rounded-full" style="width: ${pct}%"></div>
+          </div>
+
+          <!-- Event timeline -->
+          <div class="space-y-2.5">
+            ${steps.map((s, idx) => {
+              const complete = state.processStep > idx;
+              const active = state.processStep === idx && !done;
+              return `
+                <div class="p-3 rounded-2xl border transition-colors flex items-start gap-3 ${
+                  complete
+                    ? 'bg-[var(--card)] border-[var(--success)]'
+                    : active
+                      ? 'bg-[var(--card)] border-[var(--primary)]'
+                      : 'bg-[var(--card)] border-[var(--border)] opacity-55'
+                }">
+                  <div class="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 mt-0.5 ${
+                    complete
+                      ? 'bg-[var(--success)] text-[var(--background)]'
+                      : active
+                        ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
+                        : 'bg-[var(--secondary)] text-[var(--muted-foreground)]'
+                  }">
+                    ${complete ? '✓' : idx + 1}
+                  </div>
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <span class="text-xs font-semibold">${s.title}</span>
+                      <code class="text-xs px-1.5 py-0.5 rounded bg-[var(--background)] text-[var(--muted-foreground)]">${s.evt}</code>
+                    </div>
+                    <p class="text-xs text-[var(--muted-foreground)] mt-0.5">${s.desc}</p>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+
+          ${state.processStep >= 3 ? `
+            <div class="rounded-2xl border border-[var(--success)] bg-[var(--card)] px-3.5 py-2.5 text-xs flex items-center gap-2.5">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="3 6 5 6 21 6"/>
+                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+                <path d="M10 11v6M14 11v6"/>
+              </svg>
+              <span><strong>Zero-retention verified:</strong> Front &amp; Side images deleted from storage.</span>
+            </div>
+          ` : ''}
+
+          <button id="proc-view-results" type="button" class="w-full py-3 rounded-2xl text-sm font-semibold ${
+            done
+              ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
+              : 'bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)]'
+          }">
+            ${done ? 'View Size Recommendations' : 'Skip Ahead to Results'}
+          </button>
+        </div>
+      `;
+    }
+
+    // ---------- Screen 4: Results Dashboard ----------
+    function screenResults() {
+      const p = PROFILES[state.persona];
+      const tops = computeTops(p, state.fitPref);
+      const bottoms = computeBottoms(p, state.fitPref);
+      const cIn = activeCollarIn(p);
+      const cInfo = collarBand(cIn);
+
+      const confLevel = state.simBaggy && !state.useHeightAnchor
+        ? { label: 'Low · 62%', color: 'text-[var(--error)]', dot: 'bg-[var(--error)]' }
+        : (!state.useHeightAnchor || state.simBaggy)
+          ? { label: 'Medium · 78%', color: 'text-[var(--warning)]', dot: 'bg-[var(--warning)]' }
+          : { label: 'High · 92%', color: 'text-[var(--success)]', dot: 'bg-[var(--success)]' };
+
+      const edgeItem = [...tops, ...bottoms].find(x => x.between);
+
+      let catBody = '';
+      if (state.resultTab === 'tops') {
+        catBody = tops.map(item => recCard(item)).join('');
+      } else if (state.resultTab === 'bottoms') {
+        catBody = bottoms.map(item => recCard(item)).join('');
+      } else {
+        catBody = `
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 space-y-3">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="text-xs font-semibold">Formal Shirt Collar / Neck</div>
+                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">
+                  Source: <strong id="collar-source-label" class="text-[var(--foreground)]">${state.collarOverrideIn !== null ? 'Manual tape override' : 'CV estimate'}</strong>
+                </div>
+              </div>
+              <div class="text-right">
+                <div id="collar-val-in" class="text-lg font-bold leading-none tabular-nums">${cInfo.roundedHalf.toFixed(1)}"</div>
+                <div id="collar-val-sub" class="text-xs text-[var(--muted-foreground)] tabular-nums mt-0.5">${cInfo.collarCm.toFixed(1)} cm · ${cInfo.alpha}</div>
+              </div>
+            </div>
+
+            <div class="pt-2 border-t border-[var(--border)] space-y-2">
+              <div class="flex items-center justify-between text-xs">
+                <label for="collar-slider" class="font-medium">Quick tape-measure override</label>
+                ${state.collarOverrideIn !== null ? '<button id="collar-reset" type="button" class="text-[var(--link)] font-medium">Reset to CV</button>' : ''}
+              </div>
+              <input id="collar-slider" type="range" min="13.5" max="18.5" step="0.5" value="${cInfo.roundedHalf}" class="w-full accent-[var(--primary)]" />
+              <div class="flex justify-between text-xs text-[var(--muted-foreground)] tabular-nums">
+                <span>13.5"</span>
+                <span>Two-finger dress collar rule</span>
+                <span>18.5"</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      const measurementCards = Object.values(p.metricsCm).map(m => {
+        const d = fmtDual(m.val);
+        const errIn = cmToIn(m.err).toFixed(1);
+        return `
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-2.5">
+            <div class="text-xs text-[var(--muted-foreground)] truncate">${m.label}</div>
+            <div class="text-sm font-bold tabular-nums mt-0.5">${d.primary}</div>
+            <div class="text-xs text-[var(--muted-foreground)] tabular-nums flex items-center justify-between">
+              <span>${d.secondary}</span>
+              <span>±${state.unitPref === 'cm' ? m.err.toFixed(1) : errIn}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      return `
+        <div class="space-y-3.5 pt-1">
+          <!-- Header -->
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold leading-tight">${p.name}'s Fit Profile</h2>
+              <p class="text-xs text-[var(--muted-foreground)]">Updated ${p.lastScan}</p>
+            </div>
+            <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--card)] border border-[var(--border)] text-xs font-semibold ${confLevel.color}">
+              <span class="w-2 h-2 rounded-full ${confLevel.dot}"></span>
+              ${confLevel.label}
+            </div>
+          </div>
+
+          <!-- Fit Preference Segmented Toggle -->
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-1 grid grid-cols-3 gap-1">
+            ${['slim', 'regular', 'relaxed'].map(f => `
+              <button data-fit="${f}" type="button" class="py-1.5 rounded-lg text-xs font-semibold capitalize transition-colors ${
+                state.fitPref === f
+                  ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
+                  : 'text-[var(--muted-foreground)]'
+              }">${f}</button>
+            `).join('')}
+          </div>
+
+          <!-- Unit & Region Row -->
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1">
+              ${['IN', 'US', 'UK', 'EU'].map(r => `
+                <button data-region="${r}" type="button" class="px-2 py-1 rounded-lg text-xs font-medium border ${
+                  state.region === r
+                    ? 'bg-[var(--secondary)] text-[var(--secondary-foreground)] border-[var(--foreground)]'
+                    : 'bg-[var(--card)] text-[var(--muted-foreground)] border-[var(--border)]'
+                }">${r}</button>
+              `).join('')}
+            </div>
+            <div class="flex rounded-lg border border-[var(--border)] p-0.5 bg-[var(--card)]">
+              <button data-res-unit="in" type="button" class="px-2 py-0.5 rounded text-xs font-medium ${state.unitPref === 'in' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)]'}">in</button>
+              <button data-res-unit="cm" type="button" class="px-2 py-0.5 rounded text-xs font-medium ${state.unitPref === 'cm' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)]'}">cm</button>
+            </div>
+          </div>
+
+          <!-- Edge Case Banner -->
+          ${edgeItem ? `
+            <div class="rounded-xl border border-[var(--warning)] bg-[var(--card)] px-3 py-2 text-xs flex items-start gap-2">
+              <span class="font-bold text-[var(--warning)] shrink-0">!</span>
+              <span><strong>Between ${edgeItem.badge} and ${edgeItem.between}</strong> on ${edgeItem.name} — choose ${edgeItem.badge} for a closer cut or ${edgeItem.between} for extra ease.</span>
+            </div>
+          ` : ''}
+
+          <!-- Category Tabs -->
+          <div class="flex border-b border-[var(--border)]">
+            ${[['tops', 'Tops'], ['bottoms', 'Bottoms'], ['collar', 'Collar / Neck']].map(([id, label]) => `
+              <button data-rtab="${id}" type="button" class="flex-1 py-2 text-xs font-semibold border-b-2 transition-colors ${
+                state.resultTab === id
+                  ? 'border-[var(--primary)] text-[var(--foreground)]'
+                  : 'border-transparent text-[var(--muted-foreground)]'
+              }">${label}</button>
+            `).join('')}
+          </div>
+
+          <!-- Category Cards -->
+          <div class="space-y-2">${catBody}</div>
+
+          <!-- Body Measurements Grid -->
+          <div class="pt-1 space-y-2">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Estimated Measurements</h3>
+              <span class="text-xs text-[var(--muted-foreground)]">Dual units + ± band</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2">${measurementCards}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function recCard(item) {
+      return `
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span class="text-xs font-semibold">${item.name}</span>
+              ${item.between ? `<span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-[var(--warning)] text-xs font-medium">${item.badge}/${item.between}</span>` : ''}
+            </div>
+            <div class="text-xs text-[var(--muted-foreground)] truncate mt-0.5">${item.sub}</div>
+            <div class="text-xs text-[var(--muted-foreground)] mt-0.5">${item.note}</div>
+          </div>
+          <div class="px-3 py-1.5 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-sm font-bold shrink-0 tabular-nums">
+            ${item.badge}
+          </div>
+        </div>
+      `;
+    }
+
+    // ---------- Screen 5: Profiles & History ----------
+    function driftChartSVG(profile, metricKey) {
+      const vals = profile.history[metricKey];
+      const labels = profile.history.labels;
+      const minV = Math.min(...vals) - 0.8;
+      const maxV = Math.max(...vals) + 0.8;
+      const W = 316, H = 128, padX = 28, padY = 20;
+      const points = vals.map((v, i) => {
+        const x = padX + (i / (vals.length - 1)) * (W - padX * 2);
+        const y = H - padY - ((v - minV) / (maxV - minV)) * (H - padY * 2);
+        return { x, y, v, label: labels[i] };
+      });
+      const poly = points.map(pt => `${pt.x},${pt.y}`).join(' ');
+      const fmtVal = v => state.unitPref === 'cm' ? v.toFixed(1) : cmToIn(v).toFixed(1) + '"';
+      return `
+        <svg viewBox="0 0 ${W} ${H}" class="w-full h-32" aria-label="Measurement drift chart">
+          <line x1="${padX}" y1="${H - padY}" x2="${W - padX}" y2="${H - padY}" stroke="var(--border)" stroke-width="1"/>
+          <line x1="${padX}" y1="${padY}" x2="${W - padX}" y2="${padY}" stroke="var(--border)" stroke-dasharray="3 3" stroke-width="1"/>
+          <polyline fill="none" stroke="var(--chart-1)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${poly}"/>
+          ${points.map(pt => `
+            <circle cx="${pt.x}" cy="${pt.y}" r="4.5" fill="var(--card)" stroke="var(--chart-1)" stroke-width="2.5"/>
+            <text x="${pt.x}" y="${pt.y - 10}" text-anchor="middle" font-size="12" fill="var(--foreground)" font-weight="600">${fmtVal(pt.v)}</text>
+            <text x="${pt.x}" y="${H - 4}" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">${pt.label}</text>
+          `).join('')}
+        </svg>
+      `;
+    }
+
+    function screenProfiles() {
+      const p = PROFILES[state.persona];
+      const vals = p.history[state.driftMetric];
+      const deltaCm = vals[vals.length - 1] - vals[0];
+      const deltaText = state.unitPref === 'cm'
+        ? `${deltaCm >= 0 ? '+' : ''}${deltaCm.toFixed(1)} cm`
+        : `${deltaCm >= 0 ? '+' : ''}${cmToIn(deltaCm).toFixed(1)}"`;
+
+      return `
+        <div class="space-y-4 pt-1">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-base font-bold leading-tight">Profiles &amp; History</h2>
+              <p class="text-xs text-[var(--muted-foreground)]">Saved profiles · Zero stored photos</p>
+            </div>
+            <button id="hist-new-scan" type="button" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]">
+              + New Scan
+            </button>
+          </div>
+
+          <!-- Saved Profiles Carousel -->
+          <div class="grid grid-cols-2 gap-2.5">
+            ${['male', 'female'].map(id => {
+              const prof = PROFILES[id];
+              const active = state.persona === id;
+              return `
+                <button data-prof="${id}" type="button" class="p-3 rounded-2xl border text-left transition-colors ${
+                  active
+                    ? 'bg-[var(--card)] border-[var(--primary)]'
+                    : 'bg-[var(--card)] border-[var(--border)] opacity-75'
+                }">
+                  <div class="flex items-center justify-between">
+                    <span class="w-8 h-8 rounded-full bg-[var(--secondary)] text-[var(--secondary-foreground)] text-xs font-bold flex items-center justify-center">
+                      ${prof.name[0]}
+                    </span>
+                    <span class="text-xs font-medium ${active ? 'text-[var(--primary)]' : 'text-[var(--muted-foreground)]'}">${active ? 'Active' : 'Switch'}</span>
+                  </div>
+                  <div class="text-xs font-semibold mt-2">${prof.label}</div>
+                  <div class="text-xs text-[var(--muted-foreground)]">Scanned ${prof.lastScan}</div>
+                </button>
+              `;
+            }).join('')}
+          </div>
+
+          <!-- Drift Chart Card -->
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold">Measurement Drift (6 mo)</span>
+              <span class="px-2 py-0.5 rounded-full bg-[var(--background)] border border-[var(--border)] text-xs font-semibold tabular-nums ${deltaCm <= 0 ? 'text-[var(--success)]' : 'text-[var(--chart-1)]'}">
+                ${deltaText}
+              </span>
+            </div>
+            <div class="flex gap-1.5">
+              ${['waist', 'chest', 'hip', 'thigh'].map(m => `
+                <button data-drift="${m}" type="button" class="flex-1 py-1 rounded-lg text-xs font-medium capitalize border ${
+                  state.driftMetric === m
+                    ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+                    : 'bg-[var(--background)] text-[var(--muted-foreground)] border-[var(--border)]'
+                }">${m}</button>
+              `).join('')}
+            </div>
+            ${driftChartSVG(p, state.driftMetric)}
+          </div>
+
+          <!-- Recent Scans -->
+          <div class="space-y-2">
+            <div class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Past Scan Records</div>
+            ${[
+              { date: 'Dec 26, 2026', conf: 'High · 92%', fit: 'Regular' },
+              { date: 'Nov 10, 2026', conf: 'High · 90%', fit: 'Regular' },
+              { date: 'Sep 18, 2026', conf: 'Medium · 81%', fit: 'Slim' }
+            ].map((scan, idx) => `
+              <button data-open-scan="${idx}" type="button" class="w-full p-3 rounded-2xl bg-[var(--card)] border border-[var(--border)] flex items-center justify-between text-left hover:bg-[var(--secondary)] transition-colors">
+                <div>
+                  <div class="text-xs font-semibold">${scan.date}</div>
+                  <div class="text-xs text-[var(--muted-foreground)]">Saved fit: ${scan.fit} · Metrics only</div>
+                </div>
+                <span class="text-xs font-medium text-[var(--success)]">${scan.conf} →</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    // ---------- Mount & Wire Events ----------
+    function renderPhoneBody() {
+      const el = document.getElementById('phone-body');
+      if (state.screen === 'onboarding') el.innerHTML = screenOnboarding();
+      else if (state.screen === 'capture') el.innerHTML = screenCapture();
+      else if (state.screen === 'processing') el.innerHTML = screenProcessing();
+      else if (state.screen === 'results') el.innerHTML = screenResults();
+      else el.innerHTML = screenProfiles();
+
+      // Wire Onboarding events
+      el.querySelectorAll('[data-ob-gender]').forEach(btn => {
+        btn.addEventListener('click', () => switchPersona(btn.dataset.obGender));
+      });
+      el.querySelectorAll('[data-ob-unit]').forEach(btn => {
+        btn.addEventListener('click', () => { state.unitPref = btn.dataset.obUnit; renderPhoneBody(); });
+      });
+      const anchor = el.querySelector('#ob-anchor-toggle');
+      if (anchor) anchor.addEventListener('change', e => { state.useHeightAnchor = e.target.checked; renderPhoneBody(); renderInspector(); });
+      const consent = el.querySelector('#ob-consent');
+      if (consent) consent.addEventListener('change', e => { state.consentChecked = e.target.checked; renderPhoneBody(); });
+      const cont = el.querySelector('#ob-continue');
+      if (cont) cont.addEventListener('click', () => navigate('capture'));
+
+      // Wire Capture events
+      const capBack = el.querySelector('#cap-to-ob');
+      if (capBack) capBack.addEventListener('click', () => navigate('onboarding'));
+      el.querySelectorAll('[data-cap-step]').forEach(btn => {
+        btn.addEventListener('click', () => { state.captureStep = btn.dataset.capStep; renderPhoneBody(); });
+      });
+      const shutter = el.querySelector('#cap-shutter');
+      if (shutter) shutter.addEventListener('click', () => {
+        if (state.captureStep === 'front') {
+          state.capturedFront = true;
+          state.captureStep = 'side';
+        } else {
+          state.capturedSide = true;
+          state.captureStep = 'review';
+        }
+        renderPhoneBody();
+      });
+      const demoRev = el.querySelector('#cap-skip-review');
+      if (demoRev) demoRev.addEventListener('click', () => { state.captureStep = 'review'; renderPhoneBody(); });
+      const retake = el.querySelector('#cap-back-side');
+      if (retake) retake.addEventListener('click', () => { state.captureStep = 'front'; renderPhoneBody(); });
+      const analyze = el.querySelector('#cap-analyze');
+      if (analyze) analyze.addEventListener('click', () => navigate('processing'));
+
+      // Wire Processing events
+      const viewRes = el.querySelector('#proc-view-results');
+      if (viewRes) viewRes.addEventListener('click', () => navigate('results'));
+
+      // Wire Results events
+      el.querySelectorAll('[data-fit]').forEach(btn => {
+        btn.addEventListener('click', () => { state.fitPref = btn.dataset.fit; renderPhoneBody(); renderInspector(); });
+      });
+      el.querySelectorAll('[data-region]').forEach(btn => {
+        btn.addEventListener('click', () => { state.region = btn.dataset.region; renderPhoneBody(); renderInspector(); });
+      });
+      el.querySelectorAll('[data-res-unit]').forEach(btn => {
+        btn.addEventListener('click', () => { state.unitPref = btn.dataset.resUnit; renderPhoneBody(); });
+      });
+      el.querySelectorAll('[data-rtab]').forEach(btn => {
+        btn.addEventListener('click', () => { state.resultTab = btn.dataset.rtab; renderPhoneBody(); });
+      });
+      const slider = el.querySelector('#collar-slider');
+      if (slider) {
+        slider.addEventListener('input', e => {
+          state.collarOverrideIn = Number(e.target.value);
+          const info = collarBand(state.collarOverrideIn);
+          const vIn = el.querySelector('#collar-val-in');
+          const vSub = el.querySelector('#collar-val-sub');
+          const vSrc = el.querySelector('#collar-source-label');
+          if (vIn) vIn.textContent = info.roundedHalf.toFixed(1) + '"';
+          if (vSub) vSub.textContent = `${info.collarCm.toFixed(1)} cm · ${info.alpha}`;
+          if (vSrc) vSrc.textContent = 'Manual tape override';
+          renderInspector();
+        });
+        slider.addEventListener('change', () => renderPhoneBody());
+      }
+      const cReset = el.querySelector('#collar-reset');
+      if (cReset) cReset.addEventListener('click', () => {
+        state.collarOverrideIn = null;
+        renderPhoneBody();
+        renderInspector();
+      });
+
+      // Wire Profiles events
+      el.querySelectorAll('[data-prof]').forEach(btn => {
+        btn.addEventListener('click', () => switchPersona(btn.dataset.prof));
+      });
+      el.querySelectorAll('[data-drift]').forEach(btn => {
+        btn.addEventListener('click', () => { state.driftMetric = btn.dataset.drift; renderPhoneBody(); });
+      });
+      el.querySelectorAll('[data-open-scan]').forEach(btn => {
+        btn.addEventListener('click', () => navigate('results'));
+      });
+      const newScan = el.querySelector('#hist-new-scan');
+      if (newScan) newScan.addEventListener('click', () => {
+        state.captureStep = 'front';
+        navigate('capture');
+      });
+    }
+
+    function renderAll() {
+      renderPersonaButtons();
+      renderLeftNav();
+      renderInspector();
+      renderPhoneBody();
+      renderTabBar();
+    }
+
+    document.getElementById('persona-male').addEventListener('click', () => switchPersona('male'));
+    document.getElementById('persona-female').addEventListener('click', () => switchPersona('female'));
+
+    renderAll();
+  </script>
+</body>
+</html>
