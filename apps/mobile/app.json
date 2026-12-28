@@ -1,0 +1,33 @@
+{
+  "expo": {
+    "name": "TailorLens",
+    "slug": "tailorlens",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.tailorlens.app",
+      "infoPlist": {
+        "NSCameraUsageDescription": "TailorLens uses your camera to take guided Front and Side photos for body measurements. EXIF metadata is stripped on-device and photos are auto-deleted after processing."
+      }
+    },
+    "android": {
+      "package": "com.tailorlens.app",
+      "permissions": ["android.permission.CAMERA"]
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow TailorLens to access your camera for guided body measurement capture."
+        }
+      ],
+      "expo-secure-store"
+    ],
+    "extra": {
+      "apiBaseUrl": "https://tailorlens-api.onrender.com"
+    }
+  }
+}
