@@ -15,7 +15,10 @@
     },
     "android": {
       "package": "com.tailorlens.app",
-      "permissions": ["android.permission.CAMERA"]
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "plugins": [
       [
@@ -33,7 +36,11 @@
       "expo-secure-store"
     ],
     "extra": {
-      "apiBaseUrl": "https://tailorlens-api.onrender.com"
-    }
+      "apiBaseUrl": "https://tailorlens-api.onrender.com",
+      "eas": {
+        "projectId": "2d3b7e60-7dc3-4cad-9365-e59ea469c4d1"
+      }
+    },
+    "owner": "tejam123"
   }
 }
