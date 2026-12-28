@@ -11,8 +11,12 @@ info:
     Raw images never pass through the Node.js API and are deleted immediately
     after the `mesh.fitted` stage completes or fails.
 servers:
+  - url: https://tailorlens-api.onrender.com
+    description: Live API (Render)
+  - url: https://tailorlens-sizeanalyzer.onrender.com
+    description: Live CV Worker (Render, internal routes)
   - url: https://api.tailorlens.app
-    description: Production API
+    description: Production API (custom domain)
   - url: http://localhost:3000
     description: Local API
   - url: http://localhost:8000

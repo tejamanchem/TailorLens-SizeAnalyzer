@@ -69,11 +69,18 @@ export interface HistoryPointDto {
   stdDevCm: number;
 }
 
+export const DEFAULT_API_BASE_URL =
+  (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_BASE_URL) ||
+  'https://tailorlens-api.onrender.com';
+
 export class TailorLensApiClient {
   private readonly baseUrl: string;
   private readonly getAuthToken: () => Promise<string | null>;
 
-  constructor(baseUrl: string, getAuthToken: () => Promise<string | null> = async () => null) {
+  constructor(
+    baseUrl: string = DEFAULT_API_BASE_URL,
+    getAuthToken: () => Promise<string | null> = async () => null,
+  ) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
     this.getAuthToken = getAuthToken;
   }

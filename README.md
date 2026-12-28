@@ -2,6 +2,13 @@
 
 Cross-platform mobile body measurement & garment size recommendation platform (**iOS & Android**).
 
+## Live Deployments (Render)
+
+| Service | URL | Health Check |
+| --- | --- | --- |
+| **Orchestration API (`apps/api`)** | https://tailorlens-api.onrender.com | https://tailorlens-api.onrender.com/health |
+| **CV Worker (`services/cv-worker`, mock mode)** | https://tailorlens-sizeanalyzer.onrender.com | https://tailorlens-sizeanalyzer.onrender.com/health |
+
 ## Delivered Modules
 
 | Deliverable | Path |
