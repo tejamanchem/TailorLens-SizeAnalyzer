@@ -4,8 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --watch src/server.ts",
-    "start": "node src/server.ts",
+    "dev": "node --watch --env-file-if-exists=../../.env.local src/server.ts",
+    "start": "node --env-file-if-exists=../../.env.local src/server.ts",
+    "check:redis": "node --env-file-if-exists=../../.env.local src/scripts/checkRedis.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/pipeline.test.ts"
   },
