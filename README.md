@@ -8,6 +8,7 @@ Cross-platform mobile body measurement & garment size recommendation platform (*
 | --- | --- | --- |
 | **Orchestration API (`apps/api`)** | https://tailorlens-api.onrender.com | https://tailorlens-api.onrender.com/health |
 | **CV Worker (`services/cv-worker`, mock mode)** | https://tailorlens-sizeanalyzer.onrender.com | https://tailorlens-sizeanalyzer.onrender.com/health |
+| **Android APK (GitHub Releases)** | https://github.com/tejamanchem/TailorLens-SizeAnalyzer/releases | Built automatically via `.github/workflows/android-apk.yml` |
 
 ## Delivered Modules
 
