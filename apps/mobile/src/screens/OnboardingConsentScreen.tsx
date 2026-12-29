@@ -24,6 +24,7 @@ export interface OnboardingPayload {
 export interface OnboardingConsentScreenProps {
   policyVersion?: string;
   onComplete: (payload: OnboardingPayload) => void;
+  onCancel?: () => void;
 }
 
 /**
@@ -33,6 +34,7 @@ export interface OnboardingConsentScreenProps {
 export function OnboardingConsentScreen({
   policyVersion = '2026-12-v1',
   onComplete,
+  onCancel,
 }: OnboardingConsentScreenProps) {
   const [displayName, setDisplayName] = useState('Me');
   const [sizingBlock, setSizingBlock] = useState<SizingBlock>('male');
@@ -179,8 +181,14 @@ export function OnboardingConsentScreen({
           disabled={!consentAccepted}
           onPress={handleSubmit}
         >
-          <Text style={styles.primaryBtnText}>Continue to Guided Capture</Text>
+          <Text style={styles.primaryBtnText}>Continue to Capture / Gallery</Text>
         </Pressable>
+
+        {onCancel && (
+          <Pressable onPress={onCancel} style={{ alignItems: 'center', paddingVertical: 8 }}>
+            <Text style={{ color: '#94A3B8', fontSize: 14, fontWeight: '600' }}>← Back to Home</Text>
+          </Pressable>
+        )}
       </ScrollView>
     </SafeAreaView>
   );

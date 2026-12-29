@@ -1,12 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import * as SecureStore from 'expo-secure-store';
 import {
   DEFAULT_API_BASE_URL,
   TailorLensApiClient,
+  type CustomerUserDto,
   type HistoryPointDto,
   type ProfileDto,
+  type SubscriptionPlanId,
+  type UserSubscriptionDto,
 } from './src/lib/apiClient';
+import { AuthScreen } from './src/screens/AuthScreen';
+import { HomeScreen, type SavedReportSummary } from './src/screens/HomeScreen';
 import {
   OnboardingConsentScreen,
   type OnboardingPayload,
@@ -18,10 +24,25 @@ import {
 } from './src/screens/ProcessingStatusScreen';
 import { ResultsDashboardScreen } from './src/screens/ResultsDashboardScreen';
 import { ProfilesHistoryScreen } from './src/screens/ProfilesHistoryScreen';
+import {
+  DEFAULT_SUBSCRIPTION_PLANS,
+  SubscriptionsScreen,
+} from './src/screens/SubscriptionsScreen';
+import { AccountProfileScreen } from './src/screens/AccountProfileScreen';
 import type { CaptureWarningCode, CapturedFrame } from './src/features/capture/types';
+import { computeSizing } from '../../packages/sizing-engine/src/engine';
 import type { RawMetricInput } from '../../packages/sizing-engine/src/types';
 
-type ActiveRoute = 'onboarding' | 'capture' | 'processing' | 'results' | 'profiles';
+type ActiveRoute =
+  | 'auth'
+  | 'home'
+  | 'onboarding'
+  | 'capture'
+  | 'processing'
+  | 'results'
+  | 'profiles'
+  | 'plans'
+  | 'account';
 
 interface ProfileScanState {
   scanId: string | null;
@@ -30,7 +51,11 @@ interface ProfileScanState {
   manualCollarIn: number | null;
   photosDeletedAt: string | null;
   historyPoints: HistoryPointDto[];
+  recordedAt: string;
 }
+
+const SESSION_KEY_TOKEN = 'tailorlens_auth_token';
+const SESSION_KEY_USER = 'tailorlens_auth_user';
 
 function hashSeed(input: string): number[] {
   const bytes: number[] = [37, 91, 143, 211];
@@ -42,10 +67,24 @@ function hashSeed(input: string): number[] {
   return bytes;
 }
 
-/**
- * Distinct, deterministic offline fallback derived from the actual photo bytes
- * + profile height/weight anchor so two different people never return identical values.
- */
+function buildLocalSubscription(planId: SubscriptionPlanId): UserSubscriptionDto {
+  const plan =
+    DEFAULT_SUBSCRIPTION_PLANS.find((p) => p.id === planId) ?? DEFAULT_SUBSCRIPTION_PLANS[2]!;
+  const started = new Date();
+  const expires = new Date(started);
+  expires.setMonth(expires.getMonth() + plan.durationMonths);
+  return {
+    id: `sub-${Date.now()}`,
+    planId: plan.id,
+    planName: plan.name,
+    status: 'active',
+    amountPaidInr: 0,
+    paymentProvider: 'launch_free',
+    startedAt: started.toISOString(),
+    expiresAt: expires.toISOString(),
+  };
+}
+
 function buildImageDerivedFallback(
   profile: ProfileDto,
   frontFrame: CapturedFrame,
@@ -95,28 +134,174 @@ function buildImageDerivedFallback(
 }
 
 export default function App() {
-  const api = useMemo(() => new TailorLensApiClient(DEFAULT_API_BASE_URL), []);
-  const [route, setRoute] = useState<ActiveRoute>('onboarding');
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [currentUser, setCurrentUser] = useState<CustomerUserDto | null>(null);
+  const api = useMemo(
+    () => new TailorLensApiClient(DEFAULT_API_BASE_URL, async () => authToken),
+    [authToken],
+  );
+
+  const [route, setRoute] = useState<ActiveRoute>('auth');
   const [consentId, setConsentId] = useState<string | null>(null);
   const [profiles, setProfiles] = useState<ProfileDto[]>([]);
   const [activeProfileId, setActiveProfileId] = useState<string>('');
   const [captureSession, setCaptureSession] = useState<number>(1);
   const [onboardingSession, setOnboardingSession] = useState<number>(1);
-
-  // Per-profile isolated scan state so switching people NEVER leaks previous results.
   const [scansByProfile, setScansByProfile] = useState<Record<string, ProfileScanState>>({});
 
   const [stage, setStage] = useState<PipelineStage>('photo_uploaded');
   const [progressPct, setProgressPct] = useState<number>(10);
   const [activePhotosDeletedAt, setActivePhotosDeletedAt] = useState<string | null>(null);
 
-  // Silently wake up Render free tier while user fills out onboarding.
+  // Restore saved session from SecureStore + wake Render silently.
   useEffect(() => {
     void api.warmup();
-  }, [api]);
+    (async () => {
+      try {
+        const [savedToken, savedUser] = await Promise.all([
+          SecureStore.getItemAsync(SESSION_KEY_TOKEN),
+          SecureStore.getItemAsync(SESSION_KEY_USER),
+        ]);
+        if (savedToken && savedUser) {
+          setAuthToken(savedToken);
+          setCurrentUser(JSON.parse(savedUser) as CustomerUserDto);
+          setRoute('home');
+        }
+      } catch {
+        // Stay on auth screen if SecureStore isn't populated.
+      }
+    })();
+  }, []);
+
+  const persistSession = async (token: string, user: CustomerUserDto) => {
+    setAuthToken(token);
+    setCurrentUser(user);
+    try {
+      await Promise.all([
+        SecureStore.setItemAsync(SESSION_KEY_TOKEN, token),
+        SecureStore.setItemAsync(SESSION_KEY_USER, JSON.stringify(user)),
+      ]);
+    } catch {
+      // Non-fatal on web/simulator.
+    }
+  };
+
+  const handleEmailOrPhoneAuth = async (payload: {
+    mode: 'login' | 'signup';
+    fullName: string;
+    identifier: string;
+    password: string;
+  }) => {
+    const isEmail = payload.identifier.includes('@');
+    try {
+      const res =
+        payload.mode === 'signup'
+          ? await api.signup({
+              fullName: payload.fullName,
+              email: isEmail ? payload.identifier : null,
+              phoneNumber: isEmail ? null : payload.identifier,
+              password: payload.password,
+            })
+          : await api.login({ identifier: payload.identifier, password: payload.password });
+      await persistSession(res.token, res.user);
+      setRoute('home');
+      return;
+    } catch {
+      // Allow seamless offline/local login if Render free tier is cold-starting.
+      const fallbackUser: CustomerUserDto = {
+        id: `local-user-${Date.now()}`,
+        fullName: payload.fullName || 'TailorLens Member',
+        email: isEmail ? payload.identifier : null,
+        phoneNumber: isEmail ? null : payload.identifier,
+        avatarUrl: null,
+        authProvider: isEmail ? 'email' : 'phone',
+        createdAt: new Date().toISOString(),
+        subscription: buildLocalSubscription('yearly'),
+      };
+      await persistSession(`local-token-${Date.now()}`, fallbackUser);
+      setRoute('home');
+    }
+  };
+
+  const handleGoogleAuth = async (email: string, fullName: string) => {
+    try {
+      const res = await api.loginWithGoogle({ email, fullName });
+      await persistSession(res.token, res.user);
+      setRoute('home');
+    } catch {
+      const fallbackUser: CustomerUserDto = {
+        id: `local-google-${Date.now()}`,
+        fullName,
+        email,
+        phoneNumber: null,
+        avatarUrl: null,
+        authProvider: 'google',
+        createdAt: new Date().toISOString(),
+        subscription: buildLocalSubscription('yearly'),
+      };
+      await persistSession(`local-token-${Date.now()}`, fallbackUser);
+      setRoute('home');
+    }
+  };
+
+  const handleSignOut = async () => {
+    setAuthToken(null);
+    setCurrentUser(null);
+    setProfiles([]);
+    setScansByProfile({});
+    setActiveProfileId('');
+    setRoute('auth');
+    try {
+      await Promise.all([
+        SecureStore.deleteItemAsync(SESSION_KEY_TOKEN),
+        SecureStore.deleteItemAsync(SESSION_KEY_USER),
+      ]);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleActivatePlan = async (planId: SubscriptionPlanId) => {
+    if (!currentUser) return;
+    let nextSub: UserSubscriptionDto;
+    try {
+      if (authToken && !authToken.startsWith('local-')) {
+        nextSub = await api.activateSubscription(planId);
+      } else {
+        nextSub = buildLocalSubscription(planId);
+      }
+    } catch {
+      nextSub = buildLocalSubscription(planId);
+    }
+    const updatedUser: CustomerUserDto = { ...currentUser, subscription: nextSub };
+    await persistSession(authToken ?? `local-token-${Date.now()}`, updatedUser);
+  };
+
+  const handleSaveAccountProfile = async (patch: {
+    fullName: string;
+    email: string | null;
+    phoneNumber: string | null;
+    avatarUrl: string | null;
+  }) => {
+    if (!currentUser) return;
+    let updatedUser: CustomerUserDto = { ...currentUser, ...patch };
+    try {
+      if (authToken && !authToken.startsWith('local-')) {
+        updatedUser = await api.updateMe(patch);
+      }
+    } catch {
+      // Keep local update smoothly.
+    }
+    await persistSession(authToken ?? `local-token-${Date.now()}`, updatedUser);
+  };
 
   const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? profiles[0];
   const activeScan = activeProfile ? scansByProfile[activeProfile.id] : undefined;
+
+  const startCheckSize = () => {
+    setOnboardingSession((n) => n + 1);
+    setRoute('onboarding');
+  };
 
   const startFreshCapture = (profileId?: string) => {
     if (profileId) setActiveProfileId(profileId);
@@ -132,7 +317,7 @@ export default function App() {
       const consent = await api.recordConsent({
         policyVersion: payload.policyVersion,
         retentionTtlMinutes: 15,
-        appVersion: '0.1.0',
+        appVersion: '0.2.0',
       });
       resolvedConsentId = consent.id;
       createdProfile = await api.createProfile({
@@ -165,7 +350,6 @@ export default function App() {
     setConsentId(resolvedConsentId);
     setProfiles((prev) => [...prev, createdProfile]);
     setActiveProfileId(createdProfile.id);
-    // Start a completely fresh empty scan entry for this new profile.
     setScansByProfile((prev) => ({
       ...prev,
       [createdProfile.id]: {
@@ -175,6 +359,7 @@ export default function App() {
         manualCollarIn: null,
         photosDeletedAt: null,
         historyPoints: [],
+        recordedAt: new Date().toISOString(),
       },
     }));
     startFreshCapture(createdProfile.id);
@@ -211,7 +396,6 @@ export default function App() {
         setStage('pose_extracted');
         setProgressPct(55);
 
-        // Single fast synchronous roundtrip passing real compressed photo bytes.
         const result = await api.completeScanUpload(created.scanId, {
           captureWarnings: payload.warnings,
           frontImageBase64: payload.frontFrame.base64 ?? null,
@@ -239,13 +423,13 @@ export default function App() {
         if (hist) nextHistory = hist.points;
       }
     } catch {
-      // Fast local image-derived fallback if offline or Render times out.
+      // Fallback below keeps flow fast and distinct per photo.
     }
 
+    const recordedAt = new Date().toISOString();
     if (nextMeasurements.length === 0) {
       nextMeasurements = buildImageDerivedFallback(profile, payload.frontFrame, payload.sideFrame);
-      deletedAt = new Date().toISOString();
-      const nowIso = deletedAt;
+      deletedAt = recordedAt;
       const syntheticScanId = nextScanId ?? `local-scan-${Date.now()}`;
       nextScanId = syntheticScanId;
       nextHistory = [
@@ -254,7 +438,7 @@ export default function App() {
           .map((m) => ({
             scanId: syntheticScanId,
             profileId: profile.id,
-            recordedAt: nowIso,
+            recordedAt,
             key: m.key,
             valueCm: Math.round(m.valueCm * 10) / 10,
             valueIn: Math.round((m.valueCm / 2.54) * 10) / 10,
@@ -270,9 +454,10 @@ export default function App() {
         scanId: nextScanId,
         rawMeasurements: nextMeasurements,
         warnings: payload.warnings,
-        manualCollarIn: null, // Reset previous collar override on every new scan
+        manualCollarIn: null,
         photosDeletedAt: deletedAt,
         historyPoints: nextHistory,
+        recordedAt,
       },
     }));
 
@@ -292,26 +477,15 @@ export default function App() {
         [activeProfile.id]: { ...curr, manualCollarIn: collarInches },
       };
     });
-
     if (collarInches != null && activeScan?.scanId && !activeScan.scanId.startsWith('local-')) {
-      api
-        .overrideCollar({
-          scanId: activeScan.scanId,
-          value: collarInches,
-          unit: 'in',
-        })
-        .catch(() => {
-          // Local state already updated optimistically.
-        });
+      api.overrideCollar({ scanId: activeScan.scanId, value: collarInches, unit: 'in' }).catch(() => {});
     }
   };
 
   const handleDeleteProfile = (profileId: string) => {
     setProfiles((prev) => {
       const next = prev.filter((p) => p.id !== profileId);
-      if (activeProfileId === profileId) {
-        setActiveProfileId(next[0]?.id ?? '');
-      }
+      if (activeProfileId === profileId) setActiveProfileId(next[0]?.id ?? '');
       return next;
     });
     setScansByProfile((prev) => {
@@ -321,16 +495,68 @@ export default function App() {
     });
   };
 
-  const showTabBar = route === 'results' || route === 'profiles';
+  const savedReports: SavedReportSummary[] = useMemo(() => {
+    return profiles
+      .filter((p) => (scansByProfile[p.id]?.rawMeasurements.length ?? 0) > 0)
+      .map((p) => {
+        const sc = scansByProfile[p.id]!;
+        const computed = computeSizing({
+          sizingBlock: p.sizingBlock,
+          fitPref: p.defaultFitPreference,
+          region: p.preferredRegion,
+          measurements: sc.rawMeasurements,
+          hasHeightAnchor: p.heightAnchorCm != null,
+          captureWarnings: sc.warnings,
+        });
+        return {
+          profileId: p.id,
+          personName: p.displayName,
+          sizingBlock: p.sizingBlock,
+          alphaTop: computed.recommendations.find((r) => r.categoryId === 'tshirt')?.alphaEquivalent ?? '-',
+          jeansLabel: computed.recommendations.find((r) => r.categoryId === 'jeans_trousers')?.sizeLabel ?? '-',
+          heightCm: p.heightAnchorCm,
+          confidencePct: computed.overallConfidencePct,
+          recordedAt: sc.recordedAt,
+        };
+      })
+      .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt));
+  }, [profiles, scansByProfile]);
+
+  const showTabBar =
+    currentUser !== null &&
+    (route === 'home' || route === 'results' || route === 'profiles' || route === 'plans' || route === 'account');
 
   return (
     <View style={styles.root}>
       <StatusBar style="light" />
       <View style={styles.content}>
+        {route === 'auth' && (
+          <AuthScreen
+            onEmailOrPhoneAuth={handleEmailOrPhoneAuth}
+            onGoogleAuth={handleGoogleAuth}
+          />
+        )}
+
+        {route === 'home' && currentUser && (
+          <HomeScreen
+            user={currentUser}
+            reports={savedReports}
+            onCheckSize={startCheckSize}
+            onOpenReport={(profileId) => {
+              setActiveProfileId(profileId);
+              setRoute('results');
+            }}
+            onOpenPlans={() => setRoute('plans')}
+            onOpenProfile={() => setRoute('account')}
+            onOpenHistory={() => setRoute('profiles')}
+          />
+        )}
+
         {route === 'onboarding' && (
           <OnboardingConsentScreen
             key={`ob-${onboardingSession}`}
             onComplete={handleOnboardingComplete}
+            onCancel={() => setRoute('home')}
           />
         )}
 
@@ -340,7 +566,7 @@ export default function App() {
             profileName={activeProfile?.displayName}
             onSubmitFrames={handleSubmitFrames}
             onCancel={() =>
-              setRoute(activeScan && activeScan.rawMeasurements.length > 0 ? 'results' : 'onboarding')
+              setRoute(activeScan && activeScan.rawMeasurements.length > 0 ? 'results' : 'home')
             }
           />
         )}
@@ -368,17 +594,14 @@ export default function App() {
             initialManualCollarIn={activeScan.manualCollarIn}
             onCollarOverride={handleCollarOverride}
             onNewScan={() => startFreshCapture(activeProfile.id)}
-            onScanNewPerson={() => {
-              setOnboardingSession((n) => n + 1);
-              setRoute('onboarding');
-            }}
+            onScanNewPerson={startCheckSize}
           />
         )}
 
-        {route === 'profiles' && activeProfile && (
+        {route === 'profiles' && (
           <ProfilesHistoryScreen
             profiles={profiles}
-            activeProfileId={activeProfile.id}
+            activeProfileId={activeProfile?.id ?? ''}
             historyPoints={activeScan?.historyPoints ?? []}
             onSelectProfile={(id) => {
               setActiveProfileId(id);
@@ -387,11 +610,24 @@ export default function App() {
               }
             }}
             onDeleteProfile={handleDeleteProfile}
-            onAddProfile={() => {
-              setOnboardingSession((n) => n + 1);
-              setRoute('onboarding');
-            }}
+            onAddProfile={startCheckSize}
             onStartScan={(id) => startFreshCapture(id)}
+          />
+        )}
+
+        {route === 'plans' && currentUser && (
+          <SubscriptionsScreen
+            currentSubscription={currentUser.subscription}
+            onActivatePlan={handleActivatePlan}
+          />
+        )}
+
+        {route === 'account' && currentUser && (
+          <AccountProfileScreen
+            user={currentUser}
+            onSaveProfile={handleSaveAccountProfile}
+            onOpenPlans={() => setRoute('plans')}
+            onSignOut={handleSignOut}
           />
         )}
       </View>
@@ -399,25 +635,25 @@ export default function App() {
       {showTabBar && (
         <SafeAreaView style={styles.tabBarSafe}>
           <View style={styles.tabBar}>
-            <Pressable style={styles.tabItem} onPress={() => startFreshCapture(activeProfile?.id)}>
-              <Text style={styles.tabText}>Scan</Text>
-            </Pressable>
-            <Pressable
-              style={[styles.tabItem, route === 'results' && styles.tabItemActive]}
-              onPress={() => setRoute('results')}
-            >
-              <Text style={[styles.tabText, route === 'results' && styles.tabTextActive]}>
-                My Fit
-              </Text>
-            </Pressable>
-            <Pressable
-              style={[styles.tabItem, route === 'profiles' && styles.tabItemActive]}
-              onPress={() => setRoute('profiles')}
-            >
-              <Text style={[styles.tabText, route === 'profiles' && styles.tabTextActive]}>
-                History
-              </Text>
-            </Pressable>
+            {(
+              [
+                ['home', 'Home'],
+                ['profiles', 'History'],
+                ['plans', 'Plans'],
+                ['account', 'Profile'],
+              ] as const
+            ).map(([id, label]) => {
+              const active = route === id || (id === 'profiles' && route === 'results');
+              return (
+                <Pressable
+                  key={id}
+                  style={[styles.tabItem, active && styles.tabItemActive]}
+                  onPress={() => setRoute(id)}
+                >
+                  <Text style={[styles.tabText, active && styles.tabTextActive]}>{label}</Text>
+                </Pressable>
+              );
+            })}
           </View>
         </SafeAreaView>
       )}
@@ -429,9 +665,9 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#0F172A' },
   content: { flex: 1 },
   tabBarSafe: { backgroundColor: '#1E293B', borderTopWidth: 1, borderTopColor: '#334155' },
-  tabBar: { flexDirection: 'row', paddingHorizontal: 16, paddingVertical: 8, gap: 8 },
+  tabBar: { flexDirection: 'row', paddingHorizontal: 12, paddingVertical: 8, gap: 6 },
   tabItem: { flex: 1, paddingVertical: 9, borderRadius: 10, alignItems: 'center' },
   tabItemActive: { backgroundColor: '#2563EB' },
-  tabText: { color: '#94A3B8', fontSize: 13, fontWeight: '700' },
+  tabText: { color: '#94A3B8', fontSize: 12, fontWeight: '700' },
   tabTextActive: { color: '#FFFFFF' },
 });

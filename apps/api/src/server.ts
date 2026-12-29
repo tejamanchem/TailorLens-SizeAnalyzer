@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url';
 import cors from '@fastify/cors';
 import { z } from 'zod';
 import { loadConfig } from './config/env.ts';
+import { AuthError, AuthSubscriptionService } from './services/auth.ts';
 import { HttpCVClient } from './services/cvClient.ts';
 import {
   ConsentRequiredError,
@@ -73,8 +74,47 @@ const collarOverrideSchema = z.object({
   region: z.enum(['ALPHA', 'IN', 'US', 'UK', 'EU']).optional(),
 });
 
-function resolveUserId(req: FastifyRequest): string {
-  // Replace with verified JWT `sub` claim middleware in production.
+const signupSchema = z.object({
+  fullName: z.string().min(1).max(80),
+  email: z.string().email().nullable().optional(),
+  phoneNumber: z.string().min(6).max(20).nullable().optional(),
+  password: z.string().min(6).max(128),
+});
+
+const loginSchema = z.object({
+  identifier: z.string().min(3),
+  password: z.string().min(1),
+});
+
+const googleLoginSchema = z.object({
+  email: z.string().email(),
+  fullName: z.string().max(80).optional(),
+  avatarUrl: z.string().nullable().optional(),
+});
+
+const updateMeSchema = z.object({
+  fullName: z.string().min(1).max(80).optional(),
+  email: z.string().email().nullable().optional(),
+  phoneNumber: z.string().min(6).max(20).nullable().optional(),
+  avatarUrl: z.string().nullable().optional(),
+});
+
+const activatePlanSchema = z.object({
+  planId: z.enum(['monthly', 'half_yearly', 'yearly']),
+});
+
+function extractBearerToken(req: FastifyRequest): string | null {
+  const auth = req.headers.authorization;
+  if (typeof auth === 'string' && auth.startsWith('Bearer ')) {
+    return auth.slice(7).trim();
+  }
+  return null;
+}
+
+function resolveUserId(req: FastifyRequest, authService: AuthSubscriptionService): string {
+  const bearer = extractBearerToken(req);
+  const tokenUser = authService.getUserIdFromToken(bearer);
+  if (tokenUser) return tokenUser;
   const header = req.headers['x-user-id'];
   if (typeof header === 'string' && header.trim().length > 0) {
     return header.trim();
@@ -84,6 +124,7 @@ function resolveUserId(req: FastifyRequest): string {
 
 export async function buildApp() {
   const config = loadConfig();
+  const authService = new AuthSubscriptionService();
   const store = new InMemoryTailorLensStore();
   const storage = new SignedObjectStorageAdapter(config);
   const cvClient = new HttpCVClient(config);
@@ -93,6 +134,9 @@ export async function buildApp() {
   await app.register(cors, { origin: true });
 
   app.setErrorHandler((err, _req, reply) => {
+    if (err instanceof AuthError) {
+      return reply.status(err.statusCode).send({ code: err.code, message: err.message });
+    }
     if (err instanceof ConsentRequiredError) {
       return reply.status(403).send({ code: err.code, message: err.message });
     }
@@ -112,11 +156,50 @@ export async function buildApp() {
     cvWorkerUrl: config.cvWorkerUrl,
   }));
 
+  // --- Auth & Account Profile ---
+  app.post('/v1/auth/signup', async (req, reply) => {
+    const body = signupSchema.parse(req.body);
+    return reply.status(201).send(authService.signup(body));
+  });
+
+  app.post('/v1/auth/login', async (req) => {
+    const body = loginSchema.parse(req.body);
+    return authService.login(body);
+  });
+
+  app.post('/v1/auth/google', async (req) => {
+    const body = googleLoginSchema.parse(req.body);
+    return authService.loginWithGoogle(body);
+  });
+
+  app.get('/v1/auth/me', async (req, reply) => {
+    const user = authService.getMe(resolveUserId(req, authService));
+    if (!user) return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Sign in required.' });
+    return user;
+  });
+
+  app.patch('/v1/auth/me', async (req) => {
+    const body = updateMeSchema.parse(req.body);
+    return authService.updateProfile(resolveUserId(req, authService), body);
+  });
+
+  // --- Subscriptions (All plans free during launch) ---
+  app.get('/v1/subscriptions/plans', async () => ({
+    currency: 'INR',
+    allPlansFreeForLaunch: true,
+    plans: authService.listPlans(),
+  }));
+
+  app.post('/v1/subscriptions/activate', async (req) => {
+    const body = activatePlanSchema.parse(req.body);
+    return authService.activatePlan(resolveUserId(req, authService), body.planId);
+  });
+
   // --- Consents ---
   app.post('/v1/consents/biometric', async (req, reply) => {
     const body = consentSchema.parse(req.body);
     const consent = store.createConsent({
-      userId: resolveUserId(req),
+      userId: resolveUserId(req, authService),
       policyVersion: body.policyVersion,
       retentionTtlMinutes: body.retentionTtlMinutes,
       appVersion: body.appVersion,
@@ -126,18 +209,18 @@ export async function buildApp() {
 
   app.post('/v1/consents/:consentId/revoke', async (req, reply) => {
     const { consentId } = req.params as { consentId: string };
-    const result = store.revokeConsentAndErase(resolveUserId(req), consentId);
+    const result = store.revokeConsentAndErase(resolveUserId(req, authService), consentId);
     if (!result) throw new NotFoundError('Consent record not found.');
     return reply.send({ consentId, revoked: true, ...result });
   });
 
   // --- Profiles & Drift History ---
-  app.get('/v1/profiles', async (req) => store.listProfiles(resolveUserId(req)));
+  app.get('/v1/profiles', async (req) => store.listProfiles(resolveUserId(req, authService)));
 
   app.post('/v1/profiles', async (req, reply) => {
     const body = createProfileSchema.parse(req.body);
     const profile = store.createProfile({
-      userId: resolveUserId(req),
+      userId: resolveUserId(req, authService),
       displayName: body.displayName,
       relationship: body.relationship,
       sizingBlock: body.sizingBlock,
@@ -154,7 +237,7 @@ export async function buildApp() {
     const { profileId } = req.params as { profileId: string };
     const query = req.query as { key?: MeasurementKey; limit?: string };
     const points = store.getHistory(
-      resolveUserId(req),
+      resolveUserId(req, authService),
       profileId,
       query.key,
       Math.min(50, Number(query.limit ?? 12)),
@@ -166,7 +249,7 @@ export async function buildApp() {
   app.post('/v1/scans', async (req, reply) => {
     const body = createScanSchema.parse(req.body);
     const created = pipeline.createScanWithSlots({
-      userId: resolveUserId(req),
+      userId: resolveUserId(req, authService),
       profileId: body.profileId,
       consentId: body.consentId,
       heightAnchorCm: body.heightAnchorCm,
@@ -183,7 +266,7 @@ export async function buildApp() {
   app.post('/v1/scans/:scanId/complete', async (req, reply) => {
     const { scanId } = req.params as { scanId: string };
     const body = completeScanSchema.parse(req.body);
-    const userId = resolveUserId(req);
+    const userId = resolveUserId(req, authService);
 
     // Fast single-roundtrip path used by mobile app for instant UX.
     if (body?.sync) {
@@ -228,7 +311,7 @@ export async function buildApp() {
   // --- Live Progress Stream (SSE) ---
   app.get('/v1/scans/:scanId/events', async (req, reply: FastifyReply) => {
     const { scanId } = req.params as { scanId: string };
-    const scan = store.getScan(resolveUserId(req), scanId);
+    const scan = store.getScan(resolveUserId(req, authService), scanId);
     if (!scan) throw new NotFoundError('Scan not found.');
 
     reply.raw.writeHead(200, {
@@ -274,7 +357,7 @@ export async function buildApp() {
       region?: SizeRegion;
     };
     return pipeline.getResults({
-      userId: resolveUserId(req),
+      userId: resolveUserId(req, authService),
       scanId,
       fitPref: query.fitPref,
       region: query.region,
@@ -285,7 +368,7 @@ export async function buildApp() {
     const { scanId } = req.params as { scanId: string };
     const body = collarOverrideSchema.parse(req.body);
     return pipeline.overrideCollar({
-      userId: resolveUserId(req),
+      userId: resolveUserId(req, authService),
       scanId,
       value: body.value,
       unit: body.unit,

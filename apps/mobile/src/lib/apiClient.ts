@@ -69,6 +69,46 @@ export interface HistoryPointDto {
   stdDevCm: number;
 }
 
+export type SubscriptionPlanId = 'monthly' | 'half_yearly' | 'yearly';
+
+export interface SubscriptionPlanDto {
+  id: SubscriptionPlanId;
+  name: string;
+  durationMonths: number;
+  regularPriceInr: number;
+  launchPriceInr: number;
+  isFreeLaunch: boolean;
+  badgeText: string | null;
+  features: string[];
+}
+
+export interface UserSubscriptionDto {
+  id: string;
+  planId: SubscriptionPlanId;
+  planName: string;
+  status: 'active' | 'cancelled' | 'expired';
+  amountPaidInr: number;
+  paymentProvider: string;
+  startedAt: string;
+  expiresAt: string;
+}
+
+export interface CustomerUserDto {
+  id: string;
+  fullName: string;
+  email: string | null;
+  phoneNumber: string | null;
+  avatarUrl: string | null;
+  authProvider: 'email' | 'phone' | 'google';
+  createdAt: string;
+  subscription: UserSubscriptionDto | null;
+}
+
+export interface AuthResponseDto {
+  token: string;
+  user: CustomerUserDto;
+}
+
 export const DEFAULT_API_BASE_URL =
   (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_BASE_URL) ||
   'https://tailorlens-api.onrender.com';
@@ -210,5 +250,63 @@ export class TailorLensApiClient {
   getHistory(profileId: string, key?: MeasurementKey): Promise<{ profileId: string; points: HistoryPointDto[] }> {
     const qs = key ? `?key=${encodeURIComponent(key)}` : '';
     return this.request(`/v1/profiles/${profileId}/history${qs}`);
+  }
+
+  // --- Phase 2: Auth, Profile & Subscriptions ---
+  signup(input: {
+    fullName: string;
+    email?: string | null;
+    phoneNumber?: string | null;
+    password: string;
+  }): Promise<AuthResponseDto> {
+    return this.request<AuthResponseDto>('/v1/auth/signup', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  }
+
+  login(input: { identifier: string; password: string }): Promise<AuthResponseDto> {
+    return this.request<AuthResponseDto>('/v1/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  }
+
+  loginWithGoogle(input: {
+    email: string;
+    fullName?: string;
+    avatarUrl?: string | null;
+  }): Promise<AuthResponseDto> {
+    return this.request<AuthResponseDto>('/v1/auth/google', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  }
+
+  updateMe(input: {
+    fullName?: string;
+    email?: string | null;
+    phoneNumber?: string | null;
+    avatarUrl?: string | null;
+  }): Promise<CustomerUserDto> {
+    return this.request<CustomerUserDto>('/v1/auth/me', {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  }
+
+  listSubscriptionPlans(): Promise<{
+    currency: string;
+    allPlansFreeForLaunch: boolean;
+    plans: SubscriptionPlanDto[];
+  }> {
+    return this.request('/v1/subscriptions/plans');
+  }
+
+  activateSubscription(planId: SubscriptionPlanId): Promise<UserSubscriptionDto> {
+    return this.request<UserSubscriptionDto>('/v1/subscriptions/activate', {
+      method: 'POST',
+      body: JSON.stringify({ planId }),
+    });
   }
 }
