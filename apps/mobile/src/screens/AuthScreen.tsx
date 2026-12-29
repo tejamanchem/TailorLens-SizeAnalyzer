@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -88,9 +89,11 @@ export function AuthScreen({ onEmailOrPhoneAuth, onGoogleAuth }: AuthScreenProps
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           {/* Brand Header */}
           <View style={styles.brandBlock}>
-            <View style={styles.logoBox}>
-              <Text style={styles.logoGlyph}>TL</Text>
-            </View>
+            <Image
+              source={require('../../assets/logo.png')}
+              style={styles.logoImage}
+              accessibilityLabel="TailorLens logo"
+            />
             <Text style={styles.brandTitle}>TailorLens</Text>
             <Text style={styles.brandSub}>
               Smart body sizing, saved reports &amp; upcoming virtual outfit try-on.
@@ -215,15 +218,11 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#0F172A' },
   content: { padding: 20, justifyContent: 'center', flexGrow: 1, gap: 18 },
   brandBlock: { alignItems: 'center', gap: 8 },
-  logoBox: {
-    width: 64,
-    height: 64,
-    borderRadius: 20,
-    backgroundColor: '#2563EB',
-    alignItems: 'center',
-    justifyContent: 'center',
+  logoImage: {
+    width: 82,
+    height: 82,
+    borderRadius: 22,
   },
-  logoGlyph: { color: '#FFFFFF', fontSize: 24, fontWeight: '900', letterSpacing: 1 },
   brandTitle: { color: '#F8FAFC', fontSize: 28, fontWeight: '800' },
   brandSub: { color: '#94A3B8', fontSize: 13, textAlign: 'center', lineHeight: 19, maxWidth: 300 },
   freePill: {

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/tailorlens-logo.png" width="96" height="96" alt="TailorLens Logo" />
+</p>
+
 # TailorLens
 
 Cross-platform mobile body measurement & garment size recommendation platform (**iOS & Android**).

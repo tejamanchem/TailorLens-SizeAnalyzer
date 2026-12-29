@@ -4,8 +4,14 @@
     "slug": "tailorlens",
     "version": "0.1.0",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0A1020"
+    },
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.tailorlens.app",
@@ -15,6 +21,10 @@
     },
     "android": {
       "package": "com.tailorlens.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0A1020"
+      },
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO"
