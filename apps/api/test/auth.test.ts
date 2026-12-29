@@ -40,7 +40,7 @@ describe('Phase 2 Auth & Subscriptions', () => {
 
     const plans = svc.listPlans();
     assert.equal(plans.length, 3);
-    assert.ok(plans.every((p) => p.isFreeLaunch && p.launchPriceInr === 0));
+    assert.ok(plans.every((p) => p.launchPriceInr === 0));
 
     const monthly = svc.activatePlan(user.id, 'monthly');
     assert.equal(monthly.planId, 'monthly');

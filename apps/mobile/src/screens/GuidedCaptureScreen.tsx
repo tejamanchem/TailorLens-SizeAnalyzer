@@ -3,11 +3,11 @@ import {
   ActivityIndicator,
   Image,
   Pressable,
-  SafeAreaView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { SilhouetteGuide } from '../components/camera/SilhouetteGuide';
@@ -272,7 +272,7 @@ export function GuidedCaptureScreen({
         hasWarning={quality.baggyClothingSuspected}
       />
 
-      <SafeAreaView style={styles.overlayChrome}>
+      <SafeAreaView style={styles.overlayChrome} edges={['top', 'bottom', 'left', 'right']}>
         <View style={styles.topBar}>
           <Pressable onPress={onCancel} style={styles.topBtn}>
             <Text style={styles.overlayAction}>Back</Text>

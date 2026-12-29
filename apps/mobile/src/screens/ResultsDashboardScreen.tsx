@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   ATHLETIC_BOTTOMS_CHARTS,
   JEANS_WAIST_CHARTS,
@@ -147,8 +147,8 @@ export function ResultsDashboardScreen({
     result.recommendations.find((r) => r.categoryId === 'jeans_trousers')?.sizeLabel ?? '-';
 
   return (
-    <SafeAreaView style={styles.root}>
-      <ScrollView contentContainerStyle={styles.content}>
+    <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.headerRow}>
           <View style={{ flex: 1 }}>
             <Text style={styles.title}>{profileName}&apos;s Fit Profile</Text>
@@ -385,7 +385,7 @@ export function ResultsDashboardScreen({
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#0F172A' },
-  content: { padding: 18, gap: 14 },
+  content: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 28, gap: 14 },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
   title: { color: '#F8FAFC', fontSize: 21, fontWeight: '800' },
   subtitle: { color: '#94A3B8', fontSize: 12, marginTop: 2, textTransform: 'capitalize' },

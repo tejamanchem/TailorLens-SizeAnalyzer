@@ -2,12 +2,12 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import type {
   SubscriptionPlanDto,
   SubscriptionPlanId,
@@ -17,47 +17,44 @@ import type {
 export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlanDto[] = [
   {
     id: 'monthly',
-    name: 'Monthly Pack',
+    name: 'Monthly',
     durationMonths: 1,
-    regularPriceInr: 199,
+    regularPriceInr: 0,
     launchPriceInr: 0,
-    isFreeLaunch: true,
-    badgeText: 'Flexible',
+    isFreeLaunch: false,
+    badgeText: '1 Month',
     features: [
-      'Unlimited body size checks',
-      'Tops, bottoms & collar recommendations',
-      'Save family measurement reports',
-      'Gallery & camera upload',
+      'Body size analysis (tops, bottoms & collar)',
+      'Camera & gallery image upload',
+      'Saved measurement reports by name',
     ],
   },
   {
     id: 'half_yearly',
-    name: 'Half-Yearly Pack',
+    name: 'Half-Yearly',
     durationMonths: 6,
-    regularPriceInr: 999,
+    regularPriceInr: 0,
     launchPriceInr: 0,
-    isFreeLaunch: true,
-    badgeText: 'Save 16%',
+    isFreeLaunch: false,
+    badgeText: '6 Months',
     features: [
-      'Everything in Monthly Pack',
-      'Full 6-month measurement drift history',
+      'Everything in Monthly',
+      'Measurement drift history tracking',
       'Manual dress-shirt collar overrides',
-      'Priority beta updates',
     ],
   },
   {
     id: 'yearly',
-    name: 'Yearly Pack',
+    name: 'Yearly',
     durationMonths: 12,
-    regularPriceInr: 1699,
+    regularPriceInr: 0,
     launchPriceInr: 0,
-    isFreeLaunch: true,
-    badgeText: 'Best Value',
+    isFreeLaunch: false,
+    badgeText: '12 Months',
     features: [
-      'Everything in Half-Yearly Pack',
-      'Unlimited saved family profiles',
-      'Early access: Virtual Try-On (drag & drop outfits)',
-      'Free launch access locked during beta',
+      'Everything in Half-Yearly',
+      'Multiple family profiles',
+      'Upcoming Virtual Outfit Try-On access',
     ],
   },
 ];
@@ -81,7 +78,7 @@ export function SubscriptionsScreen({
     setNotice(null);
     try {
       await onActivatePlan(planId);
-      setNotice(`${planName} activated for FREE (₹0)!`);
+      setNotice(`Current plan updated to ${planName} ($0).`);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'Could not update plan.');
     } finally {
@@ -90,12 +87,12 @@ export function SubscriptionsScreen({
   };
 
   return (
-    <SafeAreaView style={styles.root}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.title}>Subscription Packs</Text>
+    <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <Text style={styles.title}>Subscriptions</Text>
         <Text style={styles.subtitle}>
-          All packs are completely <Text style={styles.highlight}>FREE during our launch phase</Text>.
-          Paid billing (Razorpay / Play Billing / App Store) can be enabled in a future release.
+          Current plan billing is <Text style={styles.highlight}>$0</Text>. Paid billing will be
+          enabled in a future update.
         </Text>
 
         {notice && (
@@ -107,6 +104,8 @@ export function SubscriptionsScreen({
         {plans.map((plan) => {
           const isCurrent = currentSubscription?.planId === plan.id;
           const isBusy = busyPlan === plan.id;
+          const periodLabel =
+            plan.durationMonths === 1 ? 'month' : `${plan.durationMonths} months`;
           return (
             <View
               key={plan.id}
@@ -115,31 +114,24 @@ export function SubscriptionsScreen({
               <View style={styles.planTopRow}>
                 <View>
                   <Text style={styles.planName}>{plan.name}</Text>
-                  <Text style={styles.planDuration}>
-                    {plan.durationMonths === 1
-                      ? '1 month validity'
-                      : `${plan.durationMonths} months validity`}
+                  <Text style={styles.planDuration}>Billed every {periodLabel}</Text>
+                </View>
+                <View style={[styles.badge, isCurrent && styles.badgeActive]}>
+                  <Text style={styles.badgeText}>
+                    {isCurrent ? 'Current Plan' : (plan.badgeText ?? periodLabel)}
                   </Text>
                 </View>
-                {plan.badgeText && (
-                  <View style={[styles.badge, isCurrent && styles.badgeActive]}>
-                    <Text style={styles.badgeText}>
-                      {isCurrent ? 'Current Plan' : plan.badgeText}
-                    </Text>
-                  </View>
-                )}
               </View>
 
               <View style={styles.priceRow}>
-                <Text style={styles.priceNow}>₹{plan.launchPriceInr}</Text>
-                <Text style={styles.priceStrike}>₹{plan.regularPriceInr}</Text>
-                <Text style={styles.priceTag}>FREE LAUNCH</Text>
+                <Text style={styles.priceNow}>$0</Text>
+                <Text style={styles.pricePeriod}>/ {periodLabel}</Text>
               </View>
 
               <View style={styles.featureList}>
                 {plan.features.map((feat) => (
                   <Text key={feat} style={styles.featureItem}>
-                    ✓ {feat}
+                    • {feat}
                   </Text>
                 ))}
               </View>
@@ -153,7 +145,7 @@ export function SubscriptionsScreen({
                   <ActivityIndicator color="#FFFFFF" />
                 ) : (
                   <Text style={styles.ctaText}>
-                    {isCurrent ? 'Active on Your Account' : `Activate ${plan.name} (₹0)`}
+                    {isCurrent ? 'Current Plan' : `Select ${plan.name}`}
                   </Text>
                 )}
               </Pressable>
@@ -164,11 +156,11 @@ export function SubscriptionsScreen({
         {currentSubscription && (
           <View style={styles.footerCard}>
             <Text style={styles.footerText}>
-              Active plan valid until{' '}
+              Current plan:{' '}
               <Text style={styles.footerStrong}>
-                {new Date(currentSubscription.expiresAt).toLocaleDateString()}
-              </Text>
-              . No credit card or payment method is required right now.
+                {currentSubscription.planName} ($0)
+              </Text>{' '}
+              · Valid until {new Date(currentSubscription.expiresAt).toLocaleDateString()}.
             </Text>
           </View>
         )}
@@ -179,18 +171,18 @@ export function SubscriptionsScreen({
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#0F172A' },
-  content: { padding: 18, gap: 14 },
+  content: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 28, gap: 14 },
   title: { color: '#F8FAFC', fontSize: 24, fontWeight: '800' },
   subtitle: { color: '#94A3B8', fontSize: 13, lineHeight: 19 },
-  highlight: { color: '#4ADE80', fontWeight: '700' },
+  highlight: { color: '#F8FAFC', fontWeight: '700' },
   noticeBox: {
-    backgroundColor: '#052E16',
+    backgroundColor: '#172554',
     borderWidth: 1,
-    borderColor: '#22C55E',
+    borderColor: '#3B82F6',
     borderRadius: 12,
     padding: 12,
   },
-  noticeText: { color: '#BBF7D0', fontSize: 13, fontWeight: '600' },
+  noticeText: { color: '#DBEAFE', fontSize: 13, fontWeight: '600' },
   planCard: {
     backgroundColor: '#1E293B',
     borderRadius: 18,
@@ -199,22 +191,21 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#334155',
   },
-  planCardActive: { borderColor: '#22C55E', borderWidth: 2 },
+  planCardActive: { borderColor: '#3B82F6', borderWidth: 2 },
   planTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   planName: { color: '#F8FAFC', fontSize: 18, fontWeight: '800' },
   planDuration: { color: '#94A3B8', fontSize: 12, marginTop: 2 },
   badge: {
-    backgroundColor: '#312E81',
+    backgroundColor: '#334155',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 999,
   },
-  badgeActive: { backgroundColor: '#166534' },
+  badgeActive: { backgroundColor: '#2563EB' },
   badgeText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
-  priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: 10 },
-  priceNow: { color: '#4ADE80', fontSize: 30, fontWeight: '900' },
-  priceStrike: { color: '#64748B', fontSize: 16, textDecorationLine: 'line-through' },
-  priceTag: { color: '#86EFAC', fontSize: 11, fontWeight: '800' },
+  priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
+  priceNow: { color: '#F8FAFC', fontSize: 30, fontWeight: '900' },
+  pricePeriod: { color: '#94A3B8', fontSize: 14, fontWeight: '600' },
   featureList: { gap: 6 },
   featureItem: { color: '#CBD5E1', fontSize: 13, lineHeight: 18 },
   ctaBtn: {
@@ -223,7 +214,7 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     alignItems: 'center',
   },
-  ctaBtnCurrent: { backgroundColor: '#166534' },
+  ctaBtnCurrent: { backgroundColor: '#334155' },
   ctaText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
   footerCard: {
     backgroundColor: '#1E293B',

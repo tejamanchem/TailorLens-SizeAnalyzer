@@ -1,12 +1,12 @@
 import React from 'react';
 import {
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import type { HistoryPointDto, ProfileDto } from '../lib/apiClient.ts';
 
 export interface ProfilesHistoryScreenProps {
@@ -32,8 +32,8 @@ export function ProfilesHistoryScreen({
   const unit = activeProfile?.preferredUnit ?? 'in';
 
   return (
-    <SafeAreaView style={styles.root}>
-      <ScrollView contentContainerStyle={styles.content}>
+    <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <View>
             <Text style={styles.title}>Profiles &amp; History</Text>
@@ -109,7 +109,7 @@ export function ProfilesHistoryScreen({
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#0F172A' },
-  content: { padding: 18, gap: 14 },
+  content: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 28, gap: 14 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   title: { color: '#F8FAFC', fontSize: 22, fontWeight: '800' },
   subtitle: { color: '#4ADE80', fontSize: 12, marginTop: 2 },

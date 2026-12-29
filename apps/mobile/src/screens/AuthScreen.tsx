@@ -5,13 +5,13 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 export interface AuthScreenProps {
   onEmailOrPhoneAuth: (payload: {
@@ -81,7 +81,7 @@ export function AuthScreen({ onEmailOrPhoneAuth, onGoogleAuth }: AuthScreenProps
   };
 
   return (
-    <SafeAreaView style={styles.root}>
+    <SafeAreaView style={styles.root} edges={['top', 'bottom', 'left', 'right']}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -96,11 +96,8 @@ export function AuthScreen({ onEmailOrPhoneAuth, onGoogleAuth }: AuthScreenProps
             />
             <Text style={styles.brandTitle}>TailorLens</Text>
             <Text style={styles.brandSub}>
-              Smart body sizing, saved reports &amp; upcoming virtual outfit try-on.
+              Body measurements, garment sizing &amp; saved reports.
             </Text>
-            <View style={styles.freePill}>
-              <Text style={styles.freePillText}>All Subscription Packs FREE During Launch</Text>
-            </View>
           </View>
 
           {/* Mode Toggle */}
@@ -183,7 +180,7 @@ export function AuthScreen({ onEmailOrPhoneAuth, onGoogleAuth }: AuthScreenProps
                 <ActivityIndicator color="#FFFFFF" />
               ) : (
                 <Text style={styles.primaryBtnText}>
-                  {mode === 'login' ? 'Sign In' : 'Create Free Account'}
+                  {mode === 'login' ? 'Sign In' : 'Create Account'}
                 </Text>
               )}
             </Pressable>
@@ -225,16 +222,6 @@ const styles = StyleSheet.create({
   },
   brandTitle: { color: '#F8FAFC', fontSize: 28, fontWeight: '800' },
   brandSub: { color: '#94A3B8', fontSize: 13, textAlign: 'center', lineHeight: 19, maxWidth: 300 },
-  freePill: {
-    backgroundColor: '#052E16',
-    borderWidth: 1,
-    borderColor: '#22C55E',
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 999,
-    marginTop: 2,
-  },
-  freePillText: { color: '#86EFAC', fontSize: 11, fontWeight: '700' },
   segment: {
     flexDirection: 'row',
     backgroundColor: '#1E293B',

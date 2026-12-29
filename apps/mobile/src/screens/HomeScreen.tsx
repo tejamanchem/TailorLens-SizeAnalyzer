@@ -2,12 +2,12 @@ import React from 'react';
 import {
   Image,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import type { CustomerUserDto } from '../lib/apiClient.ts';
 
 export interface SavedReportSummary {
@@ -41,17 +41,17 @@ export function HomeScreen({
   onOpenHistory,
 }: HomeScreenProps) {
   const firstName = user.fullName.split(' ')[0] || 'Member';
-  const planName = user.subscription?.planName ?? 'Free Launch Pack';
+  const planName = user.subscription?.planName ?? 'Yearly';
 
   return (
-    <SafeAreaView style={styles.root}>
-      <ScrollView contentContainerStyle={styles.content}>
+    <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {/* Top Greeting + Avatar */}
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
             <Text style={styles.greeting}>Hello, {firstName}</Text>
             <Pressable style={styles.planPill} onPress={onOpenPlans}>
-              <Text style={styles.planPillText}>{planName} · FREE</Text>
+              <Text style={styles.planPillText}>{planName} · $0</Text>
             </Pressable>
           </View>
           <Pressable onPress={onOpenProfile} style={styles.avatarWrap}>
@@ -90,7 +90,7 @@ export function HomeScreen({
             <Text style={styles.moduleSub}>Grouped by name</Text>
           </Pressable>
           <Pressable style={styles.moduleCard} onPress={onOpenPlans}>
-            <Text style={styles.moduleBadge}>₹0</Text>
+            <Text style={styles.moduleBadge}>$0</Text>
             <Text style={styles.moduleTitle}>Subscriptions</Text>
             <Text style={styles.moduleSub}>Monthly · 6m · Yearly</Text>
           </Pressable>
@@ -155,7 +155,7 @@ export function HomeScreen({
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#0F172A' },
-  content: { padding: 18, gap: 16 },
+  content: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 28, gap: 16 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   greeting: { color: '#F8FAFC', fontSize: 24, fontWeight: '800' },
   planPill: {

@@ -3,13 +3,13 @@ import {
   ActivityIndicator,
   Image,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import type { CustomerUserDto } from '../lib/apiClient.ts';
 
@@ -75,8 +75,8 @@ export function AccountProfileScreen({
   };
 
   return (
-    <SafeAreaView style={styles.root}>
-      <ScrollView contentContainerStyle={styles.content}>
+    <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <Text style={styles.title}>My Account</Text>
 
         {/* Avatar Header */}
@@ -157,12 +157,12 @@ export function AccountProfileScreen({
           <View style={styles.subRow}>
             <View>
               <Text style={styles.cardTitle}>
-                {user.subscription?.planName ?? 'Free Launch Pack'}
+                {user.subscription?.planName ?? 'Yearly'} Plan
               </Text>
               <Text style={styles.subMeta}>
                 {user.subscription
-                  ? `Active · Free until ${new Date(user.subscription.expiresAt).toLocaleDateString()}`
-                  : 'All packs currently free'}
+                  ? `Current plan: $0 · Valid until ${new Date(user.subscription.expiresAt).toLocaleDateString()}`
+                  : 'Current plan: $0'}
               </Text>
             </View>
             <Pressable style={styles.planBtn} onPress={onOpenPlans}>
@@ -193,7 +193,7 @@ export function AccountProfileScreen({
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#0F172A' },
-  content: { padding: 18, gap: 14 },
+  content: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 28, gap: 14 },
   title: { color: '#F8FAFC', fontSize: 24, fontWeight: '800' },
   avatarCard: {
     backgroundColor: '#1E293B',

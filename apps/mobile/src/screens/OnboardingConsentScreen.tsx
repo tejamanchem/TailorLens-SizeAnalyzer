@@ -1,7 +1,6 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Switch,
@@ -9,6 +8,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import type { SizingBlock, UnitPreference } from '../../../../packages/sizing-engine/src/types.ts';
 
 export interface OnboardingPayload {
@@ -28,56 +28,103 @@ export interface OnboardingConsentScreenProps {
 }
 
 /**
- * TailorLens Onboarding & Biometric Consent Gate.
- * Blocks capture progression until explicit biometric consent is granted.
+ * Parses height entered as either cm (e.g. "178") OR feet/inches (e.g. "5'10", "5 10", "5ft 10in").
  */
+function parseHeightToCm(raw: string): number | null {
+  const s = raw.trim().toLowerCase();
+  if (!s) return null;
+
+  // Feet & inches format: 5'10, 5'10", 5 10, 5ft 10
+  const ftIn = s.match(/^(\d)\s*(?:'|ft|feet|\s)\s*(\d{1,2})?\s*(?:"|in|inches)?$/);
+  if (ftIn) {
+    const feet = Number(ftIn[1]);
+    const inches = ftIn[2] ? Number(ftIn[2]) : 0;
+    if (feet >= 3 && feet <= 8 && inches >= 0 && inches < 12) {
+      return Math.round((feet * 12 + inches) * 2.54 * 10) / 10;
+    }
+  }
+
+  const num = Number(s.replace(/cm$/i, '').trim());
+  if (!Number.isFinite(num)) return null;
+  // Treat values between 80 and 250 as centimeters.
+  if (num >= 80 && num <= 250) return Math.round(num * 10) / 10;
+  // Treat values like 5.8 (feet.inches shorthand) if clearly < 9.
+  if (num >= 3 && num <= 8.5) {
+    const ft = Math.floor(num);
+    const rem = Math.round((num - ft) * 10);
+    if (rem >= 0 && rem < 12) return Math.round((ft * 12 + rem) * 2.54 * 10) / 10;
+  }
+  return null;
+}
+
+function cmToFeetInches(cm: number): string {
+  const totalIn = cm / 2.54;
+  const ft = Math.floor(totalIn / 12);
+  const inch = Math.round(totalIn % 12);
+  return `${ft}'${inch === 12 ? 0 : inch}"`;
+}
+
 export function OnboardingConsentScreen({
   policyVersion = '2026-12-v1',
   onComplete,
   onCancel,
 }: OnboardingConsentScreenProps) {
-  const [displayName, setDisplayName] = useState('Me');
+  const [displayName, setDisplayName] = useState('');
   const [sizingBlock, setSizingBlock] = useState<SizingBlock>('male');
   const [preferredUnit, setPreferredUnit] = useState<UnitPreference>('in');
   const [useHeightAnchor, setUseHeightAnchor] = useState(true);
-  const [heightInput, setHeightInput] = useState('178');
-  const [weightInput, setWeightInput] = useState('76');
+  const [heightInput, setHeightInput] = useState('');
+  const [weightInput, setWeightInput] = useState('');
   const [consentAccepted, setConsentAccepted] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const parsedHeightCm = useMemo(() => parseHeightToCm(heightInput), [heightInput]);
 
   const handleSubmit = () => {
+    setFormError(null);
+    if (!displayName.trim()) {
+      setFormError('Please enter a name for this measurement report.');
+      return;
+    }
+    if (useHeightAnchor && heightInput.trim() && parsedHeightCm === null) {
+      setFormError("Enter height in cm (e.g. 175) or feet/inches (e.g. 5'9).");
+      return;
+    }
+    const parsedWeight = weightInput.trim() ? Number(weightInput.trim()) : null;
+    if (parsedWeight !== null && (!Number.isFinite(parsedWeight) || parsedWeight < 15 || parsedWeight > 300)) {
+      setFormError('Enter a valid weight in kg (15–300) or leave blank.');
+      return;
+    }
     if (!consentAccepted) return;
-    const parsedHeight = useHeightAnchor ? Number(heightInput) : null;
-    const parsedWeight = useHeightAnchor && weightInput.trim() ? Number(weightInput) : null;
 
     onComplete({
-      displayName: displayName.trim() || 'Me',
+      displayName: displayName.trim(),
       sizingBlock,
       preferredUnit,
-      heightAnchorCm: parsedHeight && Number.isFinite(parsedHeight) ? parsedHeight : null,
-      weightAnchorKg: parsedWeight && Number.isFinite(parsedWeight) ? parsedWeight : null,
+      heightAnchorCm: useHeightAnchor ? parsedHeightCm : null,
+      weightAnchorKg: useHeightAnchor ? parsedWeight : null,
       consentAccepted: true,
       policyVersion,
     });
   };
 
   return (
-    <SafeAreaView style={styles.root}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.badge}>
-          <Text style={styles.badgeText}>Privacy-first body sizing</Text>
-        </View>
-        <Text style={styles.title}>Welcome to TailorLens</Text>
+    <SafeAreaView style={styles.root} edges={['top', 'bottom', 'left', 'right']}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <Text style={styles.title}>Check Size</Text>
         <Text style={styles.subtitle}>
-          Take two guided photos for accurate measurements in inches &amp; cm across shirts, jeans,
-          track pants, joggers, and shorts.
+          Enter details for this person. Each report is calculated and saved individually by name.
         </Text>
 
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Profile Name</Text>
+          <Text style={styles.cardTitle}>Person&apos;s Name</Text>
           <TextInput
             value={displayName}
-            onChangeText={setDisplayName}
-            placeholder="e.g. Arjun"
+            onChangeText={(t) => {
+              setDisplayName(t);
+              setFormError(null);
+            }}
+            placeholder="e.g. Arjun, Maya, Self"
             placeholderTextColor="#64748B"
             style={styles.input}
           />
@@ -120,46 +167,61 @@ export function OnboardingConsentScreen({
         <View style={styles.card}>
           <View style={styles.switchRow}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.cardTitle}>Height Anchor (Optional)</Text>
+              <Text style={styles.cardTitle}>Height &amp; Weight Anchor</Text>
               <Text style={styles.helperText}>
                 {useHeightAnchor
-                  ? 'High confidence scale anchor enabled (~+18% accuracy).'
-                  : 'Skipping height uses a population prior (Medium confidence).'}
+                  ? 'Used as the real metric scale anchor for accurate proportions.'
+                  : 'Skipping height uses a population average (lower confidence).'}
               </Text>
             </View>
             <Switch value={useHeightAnchor} onValueChange={setUseHeightAnchor} />
           </View>
 
           {useHeightAnchor && (
-            <View style={styles.row}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.fieldLabel}>Height (cm)</Text>
-                <TextInput
-                  value={heightInput}
-                  onChangeText={setHeightInput}
-                  keyboardType="numeric"
-                  style={styles.input}
-                />
+            <>
+              <View style={styles.row}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.fieldLabel}>Height (cm or 5&apos;9)</Text>
+                  <TextInput
+                    value={heightInput}
+                    onChangeText={(t) => {
+                      setHeightInput(t);
+                      setFormError(null);
+                    }}
+                    placeholder="e.g. 175 or 5'9"
+                    placeholderTextColor="#64748B"
+                    style={styles.input}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.fieldLabel}>Weight (kg, opt.)</Text>
+                  <TextInput
+                    value={weightInput}
+                    onChangeText={(t) => {
+                      setWeightInput(t);
+                      setFormError(null);
+                    }}
+                    placeholder="e.g. 72"
+                    placeholderTextColor="#64748B"
+                    keyboardType="numeric"
+                    style={styles.input}
+                  />
+                </View>
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.fieldLabel}>Weight (kg, opt.)</Text>
-                <TextInput
-                  value={weightInput}
-                  onChangeText={setWeightInput}
-                  keyboardType="numeric"
-                  style={styles.input}
-                />
-              </View>
-            </View>
+              {parsedHeightCm !== null && (
+                <Text style={styles.parsedHint}>
+                  Parsed height: {parsedHeightCm} cm ({cmToFeetInches(parsedHeightCm)})
+                </Text>
+              )}
+            </>
           )}
         </View>
 
         <View style={styles.consentCard}>
           <Text style={styles.cardTitle}>Biometric Photo Consent</Text>
           <Text style={styles.helperText}>
-            EXIF/GPS metadata is stripped on-device, photos upload over encrypted pre-signed links,
-            and raw images are permanently deleted immediately after 3D body fitting. Only numeric
-            measurements are stored.
+            EXIF/GPS metadata is stripped on-device and photos are deleted immediately after body
+            analysis. Only numeric measurements are saved in your report history.
           </Text>
           <Pressable
             style={styles.consentToggle}
@@ -171,10 +233,16 @@ export function OnboardingConsentScreen({
               {consentAccepted && <Text style={styles.checkmark}>✓</Text>}
             </View>
             <Text style={styles.consentLabel}>
-              I consent to temporary biometric body-landmark extraction (policy {policyVersion}).
+              I consent to temporary body-landmark processing (policy {policyVersion}).
             </Text>
           </Pressable>
         </View>
+
+        {formError && (
+          <View style={styles.errorBox}>
+            <Text style={styles.errorText}>{formError}</Text>
+          </View>
+        )}
 
         <Pressable
           style={[styles.primaryBtn, !consentAccepted && styles.disabledBtn]}
@@ -196,23 +264,10 @@ export function OnboardingConsentScreen({
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#0F172A' },
-  content: { padding: 20, gap: 16 },
-  badge: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#1E293B',
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-  },
-  badgeText: { color: '#4ADE80', fontSize: 12, fontWeight: '600' },
-  title: { color: '#F8FAFC', fontSize: 26, fontWeight: '800' },
-  subtitle: { color: '#94A3B8', fontSize: 14, lineHeight: 20 },
-  card: {
-    backgroundColor: '#1E293B',
-    borderRadius: 16,
-    padding: 16,
-    gap: 10,
-  },
+  content: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 28, gap: 14 },
+  title: { color: '#F8FAFC', fontSize: 24, fontWeight: '800' },
+  subtitle: { color: '#94A3B8', fontSize: 13, lineHeight: 19 },
+  card: { backgroundColor: '#1E293B', borderRadius: 16, padding: 16, gap: 10 },
   consentCard: {
     backgroundColor: '#1E293B',
     borderRadius: 16,
@@ -224,6 +279,7 @@ const styles = StyleSheet.create({
   cardTitle: { color: '#F8FAFC', fontSize: 14, fontWeight: '700' },
   helperText: { color: '#94A3B8', fontSize: 12, lineHeight: 18 },
   fieldLabel: { color: '#CBD5E1', fontSize: 12, marginBottom: 4 },
+  parsedHint: { color: '#60A5FA', fontSize: 12, fontWeight: '600' },
   input: {
     backgroundColor: '#0F172A',
     color: '#F8FAFC',
@@ -262,6 +318,14 @@ const styles = StyleSheet.create({
   checkboxChecked: { backgroundColor: '#22C55E', borderColor: '#22C55E' },
   checkmark: { color: '#052E16', fontWeight: '800', fontSize: 13 },
   consentLabel: { flex: 1, color: '#E2E8F0', fontSize: 13, lineHeight: 19 },
+  errorBox: {
+    backgroundColor: '#450A0A',
+    borderWidth: 1,
+    borderColor: '#EF4444',
+    borderRadius: 10,
+    padding: 10,
+  },
+  errorText: { color: '#FECACA', fontSize: 12 },
   primaryBtn: { backgroundColor: '#2563EB', borderRadius: 14, paddingVertical: 16, alignItems: 'center' },
   disabledBtn: { opacity: 0.45 },
   primaryBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
